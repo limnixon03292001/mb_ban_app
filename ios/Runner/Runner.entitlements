@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Screen Time API. Development builds work right away; App Store/TestFlight
+	     builds need Apple to approve the Family Controls (Distribution) request. -->
+	<key>com.apple.developer.family-controls</key>
+	<true/>
+</dict>
+</plist>

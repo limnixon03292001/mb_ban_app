@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/platform/app_platform.dart';
 import 'permissions_controller.dart';
 
 class PermissionsScreen extends StatefulWidget {
@@ -38,54 +39,10 @@ class _PermissionsScreenState extends State<PermissionsScreen> {
       body: ListenableBuilder(
         listenable: controller,
         builder: (context, _) {
-          final status = controller.status;
           return ListView(
             padding: const EdgeInsets.all(16),
             children: [
-              _PermissionCard(
-                title: '1. Accessibility service (required)',
-                granted: status.accessibilityServiceEnabled,
-                statusText: switch ((
-                  status.accessibilityServiceEnabled,
-                  status.accessibilityServiceRunning,
-                )) {
-                  (true, true) => 'Enabled and running',
-                  (true, false) =>
-                    'Enabled in Settings, but the service is not running. '
-                        'Turn it off and on again.',
-                  _ => 'Disabled',
-                },
-                explanation:
-                    'Lets the app see which app is opened, so it can cover a '
-                    'blocked app with the "blocked" screen. In Settings, open '
-                    'Accessibility > "App Blocker protection" (sometimes under '
-                    '"Downloaded apps" or "Installed apps") and switch it on.',
-                buttonLabel: 'Open Accessibility settings',
-                onPressed: controller.openAccessibilitySettings,
-              ),
-              _PermissionCard(
-                title: '2. Allow restricted settings (Android 13+, if needed)',
-                explanation:
-                    'If the switch above is greyed out with a "Restricted '
-                    'setting" message, Android is protecting you because the '
-                    'app was not installed from an app store. Open App info, '
-                    'tap the ⋮ menu > "Allow restricted settings", then return '
-                    'to step 1.',
-                buttonLabel: 'Open App info',
-                onPressed: controller.openAppDetailsSettings,
-              ),
-              const Card(
-                child: Padding(
-                  padding: EdgeInsets.all(16),
-                  child: Text(
-                    'Not required by this approach:\n'
-                    '• Usage access: the accessibility service already reports '
-                    'the foreground app, without polling.\n'
-                    '• Display over other apps: the blocked screen uses an '
-                    'accessibility overlay, which needs no extra permission.',
-                  ),
-                ),
-              ),
+              ...(isIOS ? _iosCards(controller) : _androidCards(controller)),
               if (controller.error != null)
                 Text(
                   controller.error!,
@@ -96,6 +53,81 @@ class _PermissionsScreenState extends State<PermissionsScreen> {
         },
       ),
     );
+  }
+
+  /// iOS: one permission, Screen Time access, approved by a parent.
+  List<Widget> _iosCards(PermissionsController controller) => [
+    _PermissionCard(
+      title: 'Screen Time access (required)',
+      granted: controller.status.granted,
+      statusText: controller.status.granted ? 'Approved' : 'Not approved yet',
+      explanation:
+          'Lets App Blocker block the apps you choose, using Apple\'s Screen '
+          'Time. This device must be signed in with your child\'s Apple '
+          'Account, in your Family Sharing group. A parent approves with '
+          'their own Apple Account. After that, your child cannot turn '
+          'Screen Time access off or delete App Blocker without you.',
+      buttonLabel: 'Request access',
+      onPressed: controller.requestScreenTimeAccess,
+    ),
+  ];
+
+  /// Android: the accessibility service, plus "restricted settings" for sideloads.
+  List<Widget> _androidCards(PermissionsController controller) {
+    final status = controller.status;
+    return [
+      _PermissionCard(
+        title: '1. Accessibility service (required)',
+        granted: status.granted,
+        statusText: switch ((status.granted, status.active)) {
+          (true, true) => 'Enabled and running',
+          (true, false) =>
+            'Enabled in Settings, but the service is not running. '
+                'Turn it off and on again.',
+          _ => 'Disabled',
+        },
+        explanation:
+            'Lets the app see which app is opened, so it can cover a '
+            'blocked app with the "blocked" screen. In Settings, open '
+            'Accessibility > "App Blocker protection" (sometimes under '
+            '"Downloaded apps" or "Installed apps") and switch it on.',
+        buttonLabel: 'Open Accessibility settings',
+        onPressed: controller.openAccessibilitySettings,
+      ),
+      _PermissionCard(
+        title: '2. Allow restricted settings (Android 13+, if needed)',
+        explanation:
+            'If the switch above is greyed out with a "Restricted '
+            'setting" message, Android is protecting you because the '
+            'app was not installed from an app store. Open App info, '
+            'tap the ⋮ menu > "Allow restricted settings", then return '
+            'to step 1.',
+        buttonLabel: 'Open App info',
+        onPressed: controller.openAppDetailsSettings,
+      ),
+      _PermissionCard(
+        title: '3. Usage access (for time limits)',
+        granted: status.usageAccessGranted,
+        statusText: status.usageAccessGranted ? 'Allowed' : 'Not allowed',
+        explanation:
+            'Lets App Blocker measure how long each app was used today, for '
+            'daily time limits, and close an app that is still open when its '
+            'allowed time ends. Find App Blocker in the list and allow it. '
+            'Not needed if every selected app is simply always blocked. Set '
+            'this up before turning on Strict mode, which locks Settings.',
+        buttonLabel: 'Open Usage access settings',
+        onPressed: controller.openUsageAccessSettings,
+      ),
+      const Card(
+        child: Padding(
+          padding: EdgeInsets.all(16),
+          child: Text(
+            'Not required: "Display over other apps". The blocked screen '
+            'uses an accessibility overlay, which needs no extra permission.',
+          ),
+        ),
+      ),
+    ];
   }
 }
 

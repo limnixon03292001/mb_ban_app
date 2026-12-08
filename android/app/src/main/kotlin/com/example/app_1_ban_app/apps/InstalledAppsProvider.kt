@@ -35,15 +35,45 @@ class InstalledAppsProvider(context: Context) {
             .map { it.activityInfo.applicationInfo }
             .distinctBy { it.packageName }
             .filter { it.packageName != appContext.packageName }
-            .map { appInfo ->
-                mapOf(
-                    "packageName" to appInfo.packageName,
-                    "label" to packageManager.getApplicationLabel(appInfo).toString(),
-                    "icon" to drawableToPng(packageManager.getApplicationIcon(appInfo)),
-                    "isSystemApp" to isSystemApp(appInfo),
-                )
-            }
+            .map(::describe)
     }
+
+    /**
+     * Name and icon of specific (selected) apps, sorted by name. An app that was
+     * uninstalled meanwhile is still listed, with its package name and no icon.
+     * Slow (decodes icons). Call off the main thread.
+     */
+    fun describeApps(packageNames: Collection<String>): List<Map<String, Any?>> =
+        packageNames
+            .map { packageName ->
+                try {
+                    val appInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        packageManager.getApplicationInfo(
+                            packageName,
+                            PackageManager.ApplicationInfoFlags.of(0),
+                        )
+                    } else {
+                        @Suppress("DEPRECATION")
+                        packageManager.getApplicationInfo(packageName, 0)
+                    }
+                    describe(appInfo)
+                } catch (e: PackageManager.NameNotFoundException) {
+                    mapOf(
+                        "packageName" to packageName,
+                        "label" to packageName,
+                        "icon" to null,
+                        "isSystemApp" to false,
+                    )
+                }
+            }
+            .sortedBy { (it["label"] as String).lowercase() }
+
+    private fun describe(appInfo: ApplicationInfo): Map<String, Any> = mapOf(
+        "packageName" to appInfo.packageName,
+        "label" to packageManager.getApplicationLabel(appInfo).toString(),
+        "icon" to drawableToPng(packageManager.getApplicationIcon(appInfo)),
+        "isSystemApp" to isSystemApp(appInfo),
+    )
 
     private fun isSystemApp(appInfo: ApplicationInfo): Boolean =
         appInfo.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0

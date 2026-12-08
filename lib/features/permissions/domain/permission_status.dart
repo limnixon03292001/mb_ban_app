@@ -1,30 +1,39 @@
-/// State of the one special permission this approach needs.
+/// State of the special permissions each platform needs.
 class PermissionStatus {
   const PermissionStatus({
-    required this.accessibilityServiceEnabled,
-    required this.accessibilityServiceRunning,
+    required this.granted,
+    required this.active,
+    this.usageAccessGranted = false,
   });
 
-  static const unknown = PermissionStatus(
-    accessibilityServiceEnabled: false,
-    accessibilityServiceRunning: false,
-  );
+  static const unknown = PermissionStatus(granted: false, active: false);
 
-  /// The user switched the service on in Settings > Accessibility.
-  final bool accessibilityServiceEnabled;
+  /// Android: the accessibility service is switched on in Settings.
+  /// iOS: Screen Time access was approved (by a parent, in child mode).
+  final bool granted;
 
-  /// The system has actually bound the service. It can be false while enabled,
-  /// e.g. right after a force-stop, until Android rebinds it.
-  final bool accessibilityServiceRunning;
+  /// Android: the system has actually bound the service. It can be false while
+  /// granted, e.g. right after a force-stop. iOS: same as [granted].
+  final bool active;
 
-  bool get canBlock =>
-      accessibilityServiceEnabled && accessibilityServiceRunning;
+  /// Android: "Usage access", needed only for daily time limits and for closing
+  /// an app that is open when its allowed time ends.
+  final bool usageAccessGranted;
 
-  factory PermissionStatus.fromMap(Map<String, Object?> map) =>
-      PermissionStatus(
-        accessibilityServiceEnabled:
-            map['accessibilityServiceEnabled'] as bool? ?? false,
-        accessibilityServiceRunning:
-            map['accessibilityServiceRunning'] as bool? ?? false,
+  bool get canBlock => granted && active;
+
+  factory PermissionStatus.fromMap(Map<String, Object?> map) {
+    final screenTimeAuthorized = map['screenTimeAuthorized'] as bool?;
+    if (screenTimeAuthorized != null) {
+      return PermissionStatus(
+        granted: screenTimeAuthorized,
+        active: screenTimeAuthorized,
       );
+    }
+    return PermissionStatus(
+      granted: map['accessibilityServiceEnabled'] as bool? ?? false,
+      active: map['accessibilityServiceRunning'] as bool? ?? false,
+      usageAccessGranted: map['usageAccessGranted'] as bool? ?? false,
+    );
+  }
 }

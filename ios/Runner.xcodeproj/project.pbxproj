@@ -16,6 +16,12 @@
 		97C146FC1CF9000F007C117D /* Main.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FA1CF9000F007C117D /* Main.storyboard */; };
 		97C146FE1CF9000F007C117D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FD1CF9000F007C117D /* Assets.xcassets */; };
 		97C147011CF9000F007C117D /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FF1CF9000F007C117D /* LaunchScreen.storyboard */; };
+		AB1000000000000000000011 /* AppBlockerPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1000000000000000000001 /* AppBlockerPlugin.swift */; };
+		AB1000000000000000000012 /* BlockingConfigStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1000000000000000000002 /* BlockingConfigStore.swift */; };
+		AB1000000000000000000013 /* ShieldController.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1000000000000000000003 /* ShieldController.swift */; };
+		AB1000000000000000000014 /* ScreenTimeAuthorization.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1000000000000000000004 /* ScreenTimeAuthorization.swift */; };
+		AB1000000000000000000015 /* AppPickerPresenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1000000000000000000005 /* AppPickerPresenter.swift */; };
+		AB1000000000000000000016 /* ParentPin.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1000000000000000000006 /* ParentPin.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -59,6 +65,13 @@
 		97C146FD1CF9000F007C117D /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		97C147001CF9000F007C117D /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; name = Base; path = Base.lproj/LaunchScreen.storyboard; sourceTree = "<group>"; };
 		97C147021CF9000F007C117D /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		AB1000000000000000000001 /* AppBlockerPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppBlockerPlugin.swift; sourceTree = "<group>"; };
+		AB1000000000000000000002 /* BlockingConfigStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BlockingConfigStore.swift; sourceTree = "<group>"; };
+		AB1000000000000000000003 /* ShieldController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShieldController.swift; sourceTree = "<group>"; };
+		AB1000000000000000000004 /* ScreenTimeAuthorization.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenTimeAuthorization.swift; sourceTree = "<group>"; };
+		AB1000000000000000000005 /* AppPickerPresenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppPickerPresenter.swift; sourceTree = "<group>"; };
+		AB1000000000000000000006 /* ParentPin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ParentPin.swift; sourceTree = "<group>"; };
+		AB1000000000000000000021 /* Runner.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Runner.entitlements; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -124,8 +137,23 @@
 				74858FAE1ED2DC5600515810 /* AppDelegate.swift */,
 				7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */,
 				74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */,
+				AB1000000000000000000021 /* Runner.entitlements */,
+				AB1000000000000000000020 /* AppBlocker */,
 			);
 			path = Runner;
+			sourceTree = "<group>";
+		};
+		AB1000000000000000000020 /* AppBlocker */ = {
+			isa = PBXGroup;
+			children = (
+				AB1000000000000000000001 /* AppBlockerPlugin.swift */,
+				AB1000000000000000000002 /* BlockingConfigStore.swift */,
+				AB1000000000000000000003 /* ShieldController.swift */,
+				AB1000000000000000000004 /* ScreenTimeAuthorization.swift */,
+				AB1000000000000000000005 /* AppPickerPresenter.swift */,
+				AB1000000000000000000006 /* ParentPin.swift */,
+			);
+			path = AppBlocker;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -284,6 +312,12 @@
 				74858FAF1ED2DC5600515810 /* AppDelegate.swift in Sources */,
 				1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */,
 				7884E8682EC3CC0700C636F2 /* SceneDelegate.swift in Sources */,
+				AB1000000000000000000011 /* AppBlockerPlugin.swift in Sources */,
+				AB1000000000000000000012 /* BlockingConfigStore.swift in Sources */,
+				AB1000000000000000000013 /* ShieldController.swift in Sources */,
+				AB1000000000000000000014 /* ScreenTimeAuthorization.swift in Sources */,
+				AB1000000000000000000015 /* AppPickerPresenter.swift in Sources */,
+				AB1000000000000000000016 /* ParentPin.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -360,7 +394,7 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				SDKROOT = iphoneos;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
@@ -376,6 +410,9 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
 				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
 				ENABLE_BITCODE = NO;
 				INFOPLIST_FILE = Runner/Info.plist;
@@ -487,7 +524,7 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				MTL_ENABLE_DEBUG_INFO = YES;
 				ONLY_ACTIVE_ARCH = YES;
 				SDKROOT = iphoneos;
@@ -539,7 +576,7 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				SDKROOT = iphoneos;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
@@ -557,6 +594,9 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
 				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
 				ENABLE_BITCODE = NO;
 				INFOPLIST_FILE = Runner/Info.plist;
@@ -579,6 +619,9 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
 				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
 				ENABLE_BITCODE = NO;
 				INFOPLIST_FILE = Runner/Info.plist;

@@ -9,10 +9,12 @@ It has **not** been tested on a physical device or with Roblox itself (see §5).
 
 **Feasible, with soft enforcement only.** An ordinary Android app *can* detect that a
 selected app was opened and cover it with a blocked screen within ~150 ms, and this works
-with our UI closed and after a reboot. It **cannot** stop a determined user from turning the
-protection off: disabling the accessibility service, or a single "Force stop" of our app,
-removes protection completely. Making it hard to bypass requires Android's
-**Device Owner (managed device)** mode, which is a different product setup (§7).
+with our UI closed and after a reboot. Without Strict mode, a user can switch it off in a
+few taps: disabling the accessibility service, or a single "Force stop" of our app, removes
+protection completely. **Strict mode** (§9) closes those on-phone routes (Settings, App
+info / Force stop, uninstall dialog) behind a parent PIN. Safe mode, a computer with USB
+debugging, or a factory reset still get around it. Making it truly hard to bypass requires
+Android's **Device Owner (managed device)** mode, which is a different product setup (§7).
 
 ## 2. Approach comparison
 
@@ -61,8 +63,9 @@ System ──binds──▶ AppBlockerAccessibilityService ◀──────
 |---|---|---|
 | Accessibility service (user enables in Settings) | **Yes** | Android shows "Allow … to have full control of your device?" |
 | "Allow restricted settings" | Only on Android 13+, and only for sideloaded APKs | An extra setup step, not a requirement for blocking. Needed when the APK is installed from a browser or file manager, not an app store. Not needed for adb or Play installs, and does not exist on Android 12 and older. **Not tested** |
-| Usage access / Display over other apps / notifications | No | |
-| Manifest permissions | None added | |
+| Usage access (user enables in Settings) | Only for **daily time limits** (section 10) | Also lets an app that is open when its allowed time ends be closed. Without it, apps with a limit stay blocked (fails closed) |
+| Display over other apps / notifications | No | |
+| Manifest permissions | `USE_BIOMETRIC` (normal, PIN recovery), `PACKAGE_USAGE_STATS` (only lists the app under Usage access) | |
 
 ## 5. Test results (emulator, Android 17 / API 37, debug build installed via adb)
 
@@ -98,13 +101,13 @@ Not tested: physical device, Roblox, OEM skins (Samsung/Xiaomi/etc.), sideloaded
 3. **Device restart?** It keeps working; the system rebinds the service after boot (test 8).
    If the device has a lock-screen PIN, the service starts after the first unlock, because
    the app is not direct-boot aware. Before that point no apps can be used anyway.
-4. **Can the user disable Accessibility?** Yes, in a few taps (test 10). A normal app cannot
-   prevent this. Some parental-control apps also block the Settings screens, which needs
-   `canRetrieveWindowContent` and is allowed by Play policy only for parental controls
-   authorised by a guardian. It is still bypassable via safe mode, ADB, or the
-   accessibility shortcut.
-5. **Force-stop / uninstall?** Both are possible. Force-stop also *disables* the service
-   (test 11). Uninstall works normally.
+4. **Can the user disable Accessibility?** Yes, in a few taps (test 10), unless **Strict
+   mode** is on (§9). Strict mode blocks the Settings screens, which Play policy allows
+   only for parental controls authorised by a guardian. It is still bypassable via safe
+   mode or ADB.
+5. **Force-stop / uninstall?** Without Strict mode both are possible. Force-stop also
+   *disables* the service (test 11), and uninstall works normally. With Strict mode, the
+   App info (Force stop) page and the uninstall dialog are blocked on the phone (§9).
 6. **Prevent uninstall with normal permissions?** No. The legacy Device Admin API only
    adds a "deactivate admin first" step, and its policies are largely deprecated.
    `DevicePolicyManager.setUninstallBlocked` requires Device/Profile Owner.
@@ -133,10 +136,10 @@ Not tested: physical device, Roblox, OEM skins (Samsung/Xiaomi/etc.), sideloaded
   user restrictions `DISALLOW_APPS_CONTROL` (no force-stop / clear data),
   `DISALLOW_SAFE_BOOT`, `DISALLOW_ADD_USER`, `DISALLOW_FACTORY_RESET`, optionally
   `DISALLOW_INSTALL_APPS`. Trade-off: setup is a factory reset, which is heavy for consumers.
-* **Ordinary app, harder to bypass** (keeps the current architecture): PIN-protect our UI and
-  the protection switch; detect "service disabled" and notify the parent; block the
-  Settings screens for our service (Play parental-control carve-out only); add a
-  web-filter (VPN/DNS) for roblox.com. These raise effort but remain bypassable.
+* **Ordinary app, harder to bypass** (keeps the current architecture): PIN-protected
+  Strict mode that blocks Settings and uninstalling (**implemented, §9**). Not yet done:
+  notifying the parent when protection stops (needs a backend), and a web filter
+  (VPN/DNS) for roblox.com. These raise effort but remain bypassable.
 
 **Recommendation:** the current AccessibilityService design is a viable foundation for a
 *self-control / light parental* product and is cleanly separated, so a Device Owner
@@ -164,3 +167,188 @@ For a product that must withstand a motivated child, plan for Device Owner mode.
      our home screen shows "ON but NOT ACTIVE").
    * Leave the phone overnight / with battery saver on → open Roblox (OEM-kill check).
 8. "Blocks recorded" on our home screen counts blocks made by the native service.
+9. Strict mode: turn it on (create a PIN), then try Settings, the long-press menu's
+   App info and Uninstall, and Settings → Apps → App Blocker → Force stop. All should show
+   "Locked by Strict mode". Phone makers customise Settings, so on Samsung/Xiaomi also try
+   the Accessibility page and any "App management" screens, and note any that open.
+
+## 9. Strict mode (added after the first prototype)
+
+Strict mode answers "how do existing blockers stop uninstalling?". Popular blockers
+(e.g. AppBlock's Strict Mode with "Block device settings" / "Disable uninstalling")
+use the same accessibility service to block the system screens a user would use to
+remove protection, and unlock with a PIN or similar condition.
+
+**What it does while on**
+* Blocks every window of the apps that host Settings, Accessibility settings, our App
+  info page (with its Force stop button) and the uninstall dialog. These are resolved
+  from intents at runtime (`StrictModeTargets`), so OEM package names are handled. On
+  the emulator: `com.android.settings` and `com.google.android.packageinstaller`.
+* Also blocks **every app with an icon that can uninstall apps by itself**, meaning it
+  holds the system-only `DELETE_PACKAGES` permission (e.g. Play Store "Manage apps",
+  OPPO App Market). These never show Android's uninstall dialog. Side effect: the Play
+  Store is unavailable while Strict mode is on.
+* **Guards the launcher.** Some launchers (found on a OnePlus CPH2699, ColorOS, Android
+  16) uninstall apps themselves from the icon's long-press menu. The phone's log showed
+  `uninstallSource = com.android.launcher`, and the standard dialog never appeared. The
+  launcher can't be blocked because it is the home screen, so the service listens for
+  `TYPE_VIEW_LONG_CLICKED` events from launchers. When the long-pressed item's label is
+  "App Blocker", it covers the screen and closes the menu (Back + Home) before
+  "Uninstall" or "App info" can be tapped. Long-pressing other apps is unaffected.
+* Locks our own controls: the protection switch and blocked-apps list are disabled in the
+  UI **and rejected natively** (`STRICT_MODE_ACTIVE`).
+* Turning it off needs the parent PIN, which is stored as a salted PBKDF2 hash. After 5 wrong
+  attempts there is a 60-second lockout.
+* It can only be enabled while the accessibility service is running, so it never gives a
+  false sense of safety.
+* No extra permissions. The service still reads only package names, never screen content.
+
+**Emulator test results (Android 17)**
+
+| Attempt while Strict mode is on | Result |
+|---|---|
+| Open Settings / Accessibility settings | ✅ Blocked ("Locked by Strict mode") |
+| App info for our app (Force stop) via intent **and** via the launcher's long-press "App info" | ✅ Blocked |
+| Uninstall dialog (`ACTION_DELETE`, what the Pixel launcher sends) | ✅ Blocked |
+| Pixel launcher: long-press our icon / drag it onto "Uninstall" | ✅ Menu closed and drag cancelled at the long-press; app stays installed |
+| **OnePlus CPH2699 (Android 16)**, before the launcher guard: long-press → Uninstall | ❌ **Uninstalled** by the launcher itself (found by a user test) |
+| **OnePlus CPH2699**, with the launcher guard: long-press our icon | ✅ Menu closed and "Locked by Strict mode" shown (2/2 attempts); app stays installed |
+| **OnePlus**: Phone Manager → app uninstall screen, before the fix | ❌ **Uninstalled.** Phone Manager has no uninstall permission itself; the removal was done by a system process (`uninstallSource = com.android.keychain`) |
+| **OnePlus**: Phone Manager → app uninstall screen, with the "uninstall screen" rule | ✅ Blocked (`...clear.appuninstall.AppCleanMainActivity`) |
+| OnePlus: Play Store / App Market | Both are on the blocked list (`DELETE_PACKAGES` rule). App Market closed about 3 s after opening, which looks like the block, but neither has a confirmed log yet |
+| Change protection / blocked list in our app | ✅ Locked in UI and natively |
+| Wrong PIN; 5 wrong PINs | ✅ Rejected with attempts left; then 60 s lockout |
+| Correct PIN | ✅ Unlocks; Settings opens again; Chrome still blocked |
+| Reboot / app update | ✅ Strict mode still active afterwards |
+| Launcher long-press **"Pause app"** (Digital Wellbeing) | ⚠️ Not blocked, but harmless: our package is suspended, yet the service **kept blocking** Chrome and Settings. It only stops our UI from opening until "Unpause app" |
+| Safe mode | Not tested (power menu not reachable on this image). Documented Android behaviour: third-party apps do not run in safe mode, so protection is off there |
+
+**Still bypassable (cannot be fixed by a normal app)**
+* Safe mode, a computer with USB debugging (`adb`), factory reset.
+* **Uninstall screens in system "manager/cleaner" apps.** These have no detectable
+  permission because a system process does the removal. Strict mode catches them by
+  the screen's class name containing "uninstall". This works for OnePlus Phone
+  Manager, but a brand that names its screen differently would get through. To do
+  this, Strict mode receives window events (package + class name, no content) from all
+  apps. Each brand needs its own test pass, and every new route found so far needed a
+  new rule. That whack-a-mole is the core limitation of the ordinary-app approach.
+* The launcher guard relies on the launcher reporting long-presses to accessibility
+  services with the icon's label. Both launchers tested do this, but a launcher that
+  doesn't would reopen the gap.
+* **Side effect:** the whole Settings app is unavailable while Strict mode is on (Wi-Fi
+  details, Bluetooth pairing dialogs, etc.). Quick Settings toggles still work. A
+  production version could instead block only our own pages, but that needs
+  `canRetrieveWindowContent` (reading screen content) and more Play disclosure.
+* **Forgotten PIN:** see "PIN recovery" below.
+
+### PIN recovery (phone screen lock + waiting period)
+
+* Strict mode can only be turned on when the phone has a **screen lock** (PIN, pattern
+  or password). Without one, the card shows "Set up screen lock", which opens Android's
+  "Choose screen lock" screen. The lock cannot be removed later, because Settings is
+  blocked while Strict mode is on.
+* **Forgot PIN?** → the phone's screen-lock check (Android 11+: system `BiometricPrompt`
+  with **device credential only**, so a child's enrolled fingerprint can't pass;
+  Android 7–10: the KeyguardManager confirmation screen) → a **24-hour countdown**
+  appears on the Strict mode card. Anyone can cancel it, and the correct parent PIN
+  also cancels it.
+* After the wait: **Reset PIN now** → screen lock again → Strict mode turns off, and a
+  new PIN is set the next time it is turned on.
+* **Why the wait:** on a child's phone the child usually knows the screen lock. The
+  delay makes it useless as a quick bypass, and a parent sees the pending reset.
+  Moving the clock forward is not possible, because date & time live in the blocked
+  Settings app.
+* While the screen-lock check is open, Strict mode lets exactly that screen through
+  (class names like `ConfirmLockPassword`), because on some versions it is part of
+  Settings. Everything else in Settings stays blocked.
+* The wait is **24 hours in every build**. (The emulator test below ran with a temporary
+  2-minute wait in debug builds, which has since been removed.)
+* Without a backend the PIN is still unrecoverable if **both** the parent PIN and the
+  screen lock are forgotten (then: factory reset).
+
+**Emulator test (Android 17), all passed:** screen-lock check shown as the system
+`BiometricPrompt` window and not blocked by Strict mode · countdown started ("Available
+in 2 min") · Settings still blocked during the wait (exception closed again) · wrong
+screen-lock code + Back: Strict mode stays on, "Authentication canceled" shown · after
+the wait, correct screen lock → Strict mode off, pending reset cleared · no screen lock
+→ "Set up screen lock" opens `ChooseLockGeneric`. Not yet tested on the OnePlus.
+
+Bug found and fixed during this test: the Home screen's refresh-on-resume cleared error
+messages arriving as the app returned from a system prompt. Background refreshes no
+longer clear errors.
+* Google Play: blocking the uninstall / disable screens is only permitted for parental
+  controls authorised by a guardian, with prominent disclosure and consent.
+
+## 10. Schedules and daily time limits (Android)
+
+Each selected app has a rule (Home → **Schedules & time limits** → tap the app):
+
+* **Always blocked** (the default, and the behaviour before this feature), or
+* **Allowed at set times**: on chosen days (e.g. only Monday, or weekends), optionally
+  only between two times (e.g. 15:00–18:00), and optionally with a **daily time limit**
+  (15 min … 4 h, e.g. 1 h a day of Roblox). The limit can be the same every day or
+  **different per weekday** (e.g. 1 h on school days, 3 h on weekends). Outside that,
+  the app is blocked.
+* **5-minute warning:** a banner at the top of the screen ("Roblox closes in 5 min.
+  Today's time limit is almost used up." / "Allowed until 18:00.") appears 5 minutes
+  before an open app is closed, or straight away if it is opened with less time left.
+  It is an accessibility overlay that lets all touches through and hides itself after
+  8 seconds. It needs no extra permission. It is not shown at midnight when the next day
+  simply continues.
+
+How it works (`schedule/` in the Kotlin code):
+
+* `AppRule` is stored as JSON in the same SharedPreferences as the rest of the config,
+  so the service sees changes instantly. Rules of apps that are unselected are dropped.
+* `RuleEvaluator` decides "allowed until time X" or "blocked, because …", in local time.
+  The blocked screen names the reason: *Not allowed right now* (with the allowed days
+  and hours and "Available again tomorrow at 15:00") or *Time's up for today*.
+* **Time used today** comes from Android's own usage history (`UsageStatsManager`,
+  activity resumed/paused events since local midnight). The system records it even
+  while our app is closed and across reboots. It requires **Usage access**.
+* **Closing an app that is already open:** when an allowed app opens, the service sets a
+  timer for the moment its time can run out (end of the allowed hours, or now + the time
+  left today). When it fires, the service asks the usage history which app is in front
+  and blocks it if needed. Unlocking the phone triggers the same check, because timers
+  can be delayed while the phone sleeps.
+* Without Usage access: schedules still work when an app is **opened**, but an app that
+  is already open is not closed when its hours end, and apps with a daily limit are
+  **blocked** (a limit that can't be measured must not mean "unlimited").
+* Strict mode locks editing (viewing today's usage still works). Usage access is
+  inside Settings, which Strict mode blocks, so a child can't revoke it.
+
+**Emulator test (Android 17), rules set through the app's UI, all passed:**
+
+* Allowed hours: Chrome allowed "every day, 15:00–16:49" and opened at 16:46. It stayed
+  usable, and at **16:49:00.5** the timer closed it while it was open, showing "Not
+  allowed right now · Allowed every day, 15:00–16:49. Available again tomorrow at 15:00."
+* Daily limit: "every day, max 15 min". The list showed "Used today: 3 min of 1 h"
+  (matching the earlier test). Chrome was then used in three sessions with breaks on the
+  home screen and in another app. It was closed at **17:03:12** with "Time's up for
+  today · The daily limit of 15 min is used up. Available again tomorrow." Breaks were
+  not counted (≈13 min of wall-clock time in that period, ≈11.6 min in Chrome).
+  Reopening Chrome was blocked immediately.
+* Per-day limit + warning: 15 min every day except **30 min on Tuesday** (test day).
+  Chrome had already used its 15 min, so it was allowed for 15 more. Opened at 17:59:28;
+  the banner "Chrome closes in 5 min. Today's time limit is almost used up." appeared
+  at **18:09:27** over the running app, and Chrome was closed at **18:14:27**. A rule
+  saved in the older one-limit format loaded as "max 15 min a day".
+* Saved rules reload correctly in the editor. Not yet tested: phone reboot, Strict mode
+  with rules, "Usage access off", a real phone (OnePlus).
+
+Limitations:
+
+* Changing the phone's clock or time zone moves the schedule. Strict mode prevents it,
+  because date & time settings are inside Settings.
+* Split screen / picture-in-picture (not tested): time counts while the app is visible
+  and active, but when time runs out only the most recently opened app is checked. A
+  limited app kept open beside another app is blocked the next time it is opened.
+* One time window per day (the same hours on every allowed day).
+* Without Usage access the warning only appears when an app is opened with less than
+  5 minutes left, not while it is already open.
+
+Planned (not built yet): weekly usage report (the usage history already has the data),
+bonus time via the parent PIN, a temporary parent unlock instead of turning Strict mode
+off, bedtime for the whole phone, a shared limit for a group of apps.
+* iOS: not built. It needs Apple's DeviceActivity framework and a separate app extension
+  (a Mac is needed to create it).

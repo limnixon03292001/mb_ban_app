@@ -37,14 +37,15 @@ class NativeBridge {
     return result;
   }
 
-  Future<void> invokeVoid(String method) =>
-      _guard(() => _channel.invokeMethod<void>(method));
+  Future<void> invokeVoid(String method, [Map<String, Object?>? arguments]) =>
+      _guard(() => _channel.invokeMethod<void>(method, arguments));
 
   Future<T> _guard<T>(Future<T> Function() call) async {
     try {
       return await call();
     } on PlatformException catch (e) {
-      throw AppException('${e.code}: ${e.message ?? 'unknown native error'}');
+      // Native messages are written for users; the code is only a fallback.
+      throw AppException(e.message ?? 'Native error (${e.code}).');
     } on MissingPluginException {
       throw const AppException(
         'The native app blocker is not available. This prototype only runs on Android.',

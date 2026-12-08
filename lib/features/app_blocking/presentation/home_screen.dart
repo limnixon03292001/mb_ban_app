@@ -1,9 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/app_routes.dart';
+import '../../../core/platform/app_platform.dart';
 import '../../permissions/presentation/permissions_controller.dart';
 import '../domain/blocking_config.dart';
 import 'blocking_controller.dart';
+import 'widgets/strict_mode_card.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({
@@ -20,6 +22,8 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
+  static const _lockedHint = 'Locked by Strict mode';
+
   // Permissions and block statistics change outside our app (system Settings,
   // the accessibility service), so reload whenever the user comes back.
   late final AppLifecycleListener _lifecycleListener = AppLifecycleListener(
@@ -58,28 +62,70 @@ class _HomeScreenState extends State<HomeScreen> {
         builder: (context, _) {
           final config = blocking.config;
           final canBlock = permissions.status.canBlock;
+          final isLocked = config.strictModeEnabled;
           return RefreshIndicator(
             onRefresh: _refresh,
             child: ListView(
               padding: const EdgeInsets.all(16),
               children: [
                 _StatusCard(config: config, canBlock: canBlock),
+                // Shown near the top so errors such as "Wrong PIN" stay visible.
+                for (final error in [blocking.error, permissions.error])
+                  if (error != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Text(
+                        error,
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                      ),
+                    ),
                 const SizedBox(height: 8),
                 SwitchListTile(
                   title: const Text('Enable protection'),
+                  subtitle: isLocked ? const Text(_lockedHint) : null,
                   value: config.protectionEnabled,
-                  onChanged: blocking.isBusy
+                  onChanged: blocking.isBusy || isLocked
                       ? null
                       : blocking.setProtectionEnabled,
                 ),
                 ListTile(
+                  enabled: !isLocked,
                   leading: const Icon(Icons.apps),
                   title: const Text('Blocked applications'),
-                  subtitle: Text('${config.blockedPackages.length} selected'),
+                  subtitle: Text(
+                    isLocked
+                        ? '${config.blockedAppCount} selected · $_lockedHint'
+                        : '${config.blockedAppCount} selected',
+                  ),
                   trailing: const Icon(Icons.chevron_right),
-                  onTap: () =>
-                      Navigator.pushNamed(context, AppRoutes.installedApps),
+                  // iOS never lets apps list other apps: Apple's picker instead.
+                  onTap: isIOS
+                      ? blocking.pickApps
+                      : () => Navigator.pushNamed(
+                          context,
+                          AppRoutes.installedApps,
+                        ),
                 ),
+                // Viewable in Strict mode too (today's usage); editing is locked there.
+                if (!isIOS)
+                  ListTile(
+                    leading: const Icon(Icons.schedule),
+                    title: const Text('Schedules & time limits'),
+                    subtitle: Text(
+                      config.scheduledAppCount == 0
+                          ? 'Selected apps are always blocked'
+                          : '${config.scheduledAppCount} app(s) allowed at '
+                                'set times',
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () async {
+                      await Navigator.pushNamed(context, AppRoutes.schedules);
+                      await _refresh();
+                    },
+                  ),
+                StrictModeCard(controller: blocking),
                 ListTile(
                   leading: Icon(
                     canBlock ? Icons.verified_user : Icons.warning_amber,
@@ -95,19 +141,8 @@ class _HomeScreenState extends State<HomeScreen> {
                   onTap: () =>
                       Navigator.pushNamed(context, AppRoutes.permissions),
                 ),
-                const Divider(),
-                _BlockLog(config: config),
-                for (final error in [blocking.error, permissions.error])
-                  if (error != null)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 8),
-                      child: Text(
-                        error,
-                        style: TextStyle(
-                          color: Theme.of(context).colorScheme.error,
-                        ),
-                      ),
-                    ),
+                // iOS doesn't tell apps when its shield blocks something.
+                if (!isIOS) ...[const Divider(), _BlockLog(config: config)],
               ],
             ),
           );
@@ -133,18 +168,28 @@ class _StatusCard extends StatelessWidget {
       ),
       _ when !canBlock => (
         'Protection is ON but NOT ACTIVE',
-        'The accessibility service is not running, so nothing is blocked. '
-            'Open Permissions to fix this.',
+        isIOS
+            ? 'Screen Time access is not approved, so nothing is blocked. '
+                  'Open Permissions to fix this.'
+            : 'The accessibility service is not running, so nothing is '
+                  'blocked. Open Permissions to fix this.',
         Colors.red,
       ),
-      BlockingConfig(blockedPackages: final packages) when packages.isEmpty => (
+      BlockingConfig(blockedAppCount: 0) => (
         'Protection is ON',
         'No applications are selected yet.',
         Colors.orange,
       ),
       _ => (
         'Protection is ACTIVE',
-        'Selected applications will be blocked when opened.',
+        [
+          config.scheduledAppCount > 0
+              ? 'Selected applications are blocked, except at the times '
+                    'their schedule allows.'
+              : 'Selected applications will be blocked when opened.',
+          if (config.strictModeEnabled && !isIOS)
+            'Strict mode also locks Settings and uninstalling.',
+        ].join(' '),
         Colors.green,
       ),
     };

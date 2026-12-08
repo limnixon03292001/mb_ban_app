@@ -21,11 +21,18 @@ class PermissionsController extends ChangeNotifier {
     _status = await _repository.getStatus();
   });
 
+  Future<void> requestScreenTimeAccess() => _run(() async {
+    _status = await _repository.requestScreenTimeAccess();
+  });
+
   Future<void> openAccessibilitySettings() =>
       _run(_repository.openAccessibilitySettings);
 
   Future<void> openAppDetailsSettings() =>
       _run(_repository.openAppDetailsSettings);
+
+  Future<void> openUsageAccessSettings() =>
+      _run(_repository.openUsageAccessSettings);
 
   Future<void> _run(Future<void> Function() action) async {
     try {

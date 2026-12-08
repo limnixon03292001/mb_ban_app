@@ -1,4 +1,14 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <!-- Normal permission (granted at install, no prompt): lets PIN recovery show
+         the system screen-lock confirmation (BiometricPrompt, device credential only). -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <!-- "Usage access" for daily time limits. Declaring it only lists the app under
+         Settings > Usage access; the user still has to switch it on there. -->
+    <uses-permission
+        android:name="android.permission.PACKAGE_USAGE_STATS"
+        tools:ignore="ProtectedPermissions" />
+
     <application
         android:label="App Blocker"
         android:name="${applicationName}"
@@ -62,6 +72,28 @@
         <intent>
             <action android:name="android.intent.action.MAIN"/>
             <category android:name="android.intent.category.LAUNCHER"/>
+        </intent>
+        <!-- Strict mode: find which system packages host Settings, Accessibility
+             settings, App info and the uninstall dialog (see StrictModeTargets). -->
+        <intent>
+            <action android:name="android.settings.SETTINGS"/>
+        </intent>
+        <intent>
+            <action android:name="android.settings.ACCESSIBILITY_SETTINGS"/>
+        </intent>
+        <intent>
+            <action android:name="android.settings.APPLICATION_DETAILS_SETTINGS"/>
+            <data android:scheme="package"/>
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.DELETE"/>
+            <data android:scheme="package"/>
+        </intent>
+        <!-- Strict mode: home-screen launchers, some of which uninstall apps
+             themselves from the long-press menu. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN"/>
+            <category android:name="android.intent.category.HOME"/>
         </intent>
     </queries>
 </manifest>

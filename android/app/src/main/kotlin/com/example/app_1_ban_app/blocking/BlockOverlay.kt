@@ -28,14 +28,24 @@ class BlockOverlay(
     private val windowManager = service.getSystemService(WindowManager::class.java)
 
     private var rootView: View? = null
+    private var titleView: TextView? = null
     private var appLabelView: TextView? = null
+    private var messageView: TextView? = null
 
     /** Package the overlay is currently shown for, or null when hidden. */
     var shownForPackage: String? = null
         private set
 
-    fun show(packageName: String) {
-        val label = resolveAppLabel(packageName)
+    /**
+     * [label] overrides the name shown, e.g. our own name when guarding the launcher.
+     * [message] overrides the reason's default text, e.g. with the app's schedule.
+     */
+    fun show(
+        packageName: String,
+        reason: BlockReason,
+        label: String = resolveAppLabel(packageName),
+        message: String = reason.message,
+    ) {
         if (rootView == null) {
             val view = buildView()
             try {
@@ -47,7 +57,9 @@ class BlockOverlay(
                 return
             }
         }
+        titleView?.text = reason.title
         appLabelView?.text = label
+        messageView?.text = message
         shownForPackage = packageName
     }
 
@@ -59,7 +71,9 @@ class BlockOverlay(
             Log.w(TAG, "Overlay was already removed", e)
         }
         rootView = null
+        titleView = null
         appLabelView = null
+        messageView = null
         shownForPackage = null
     }
 
@@ -85,7 +99,6 @@ class BlockOverlay(
         val padding = dp(32)
 
         val title = TextView(context).apply {
-            text = "App blocked"
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 28f)
             gravity = Gravity.CENTER
@@ -97,7 +110,6 @@ class BlockOverlay(
             setPadding(0, dp(16), 0, 0)
         }
         val message = TextView(context).apply {
-            text = "This application is currently blocked."
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
             gravity = Gravity.CENTER
@@ -110,7 +122,9 @@ class BlockOverlay(
                 onDismissed()
             }
         }
+        titleView = title
         appLabelView = appLabel
+        messageView = message
 
         return LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
