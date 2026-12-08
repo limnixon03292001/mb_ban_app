@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Static defaults. The service narrows this at runtime (setServiceInfo) to only the
+  blocked packages, and to no events at all while protection is off.
+  canRetrieveWindowContent is false: we only need the package name of the window,
+  never the content on screen.
+  isAccessibilityTool is false: this is not a disability-support tool (Play policy).
+-->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accessibilityEventTypes="typeWindowStateChanged"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:accessibilityFlags="flagDefault"
+    android:canRetrieveWindowContent="false"
+    android:description="@string/accessibility_service_description"
+    android:isAccessibilityTool="false"
+    android:notificationTimeout="0" />
