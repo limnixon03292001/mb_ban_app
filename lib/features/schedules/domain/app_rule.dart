@@ -78,6 +78,70 @@ class AppRule {
     return ' · max ${parts.join('; ')}';
   }
 
+  /// The rule as one plain sentence about [app], for the rule editor:
+  /// "Roblox stays closed.",
+  /// "Roblox can be played on Mon–Fri, between 15:00 and 18:00.",
+  /// "Roblox can be played for up to 1 h a day, at any time.",
+  /// "Roblox can be played every day between 15:00 and 18:00, for up to 1 h a
+  /// day."
+  String sentenceFor(String app) {
+    if (isAlwaysBlocked) return '$app stays closed.';
+    final start = startMinute, end = endMinute;
+    final hours = start == null || end == null
+        ? null
+        : 'between ${formatClock(start)} and ${formatClock(end)}';
+    final limits = _limitPhrase();
+    final everyDay = allowedDays.length == 7;
+    if (limits == null) {
+      final days = everyDay ? 'every day' : 'on ${describeDays(allowedDays)}';
+      return hours == null
+          ? '$app can be played $days.'
+          : '$app can be played $days, $hours.';
+    }
+    if (everyDay && hours == null) {
+      return '$app can be played $limits, at any time.';
+    }
+    final days = everyDay ? 'every day' : 'on ${describeDays(allowedDays)}';
+    final when = hours == null ? days : '$days $hours';
+    return '$app can be played $when, $limits.';
+  }
+
+  /// "for up to 1 h a day", "for up to 1 h on Mon–Fri and 3 h on weekends",
+  /// or null without any limit.
+  String? _limitPhrase() {
+    if (dailyLimits.isEmpty) return null;
+    final groups = <int?, List<int>>{};
+    for (final day in allowedDays.toList()..sort()) {
+      groups.putIfAbsent(dailyLimits[day], () => []).add(day);
+    }
+    if (groups.length == 1) {
+      final limit = groups.keys.single;
+      // Limits only on days that aren't allowed mean nothing.
+      return limit == null ? null : 'for up to ${formatMinutes(limit)} a day';
+    }
+    final parts = [
+      for (final MapEntry(key: limit, value: days) in groups.entries)
+        limit == null
+            ? 'no limit ${_onDays(days.toSet())}'
+            : '${formatMinutes(limit)} ${_onDays(days.toSet())}',
+    ];
+    final joined = parts.length == 2
+        ? parts.join(' and ')
+        : '${parts.take(parts.length - 1).join(', ')} and ${parts.last}';
+    return 'for up to $joined';
+  }
+
+  static String _onDays(Set<int> days) {
+    final text = describeDays(days);
+    return text == 'every day' ? text : 'on $text';
+  }
+
+  /// Minutes between the start and end time, or null when it is all day.
+  int? get windowMinutes {
+    final start = startMinute, end = endMinute;
+    return start == null || end == null ? null : end - start;
+  }
+
   /// "every day", "Mon–Fri", "weekends", "Mon, Wed".
   static String describeDays(Set<int> daySet) {
     final days = daySet.toList()..sort();

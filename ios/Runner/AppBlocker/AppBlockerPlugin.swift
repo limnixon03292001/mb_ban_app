@@ -68,6 +68,13 @@ final class AppBlockerPlugin: NSObject, FlutterPlugin {
         case "disableStrictMode":
             disableStrictMode(pin: arguments?["pin"] as? String ?? "", result: result)
 
+        case "setOnboardingCompleted":
+            guard let completed = arguments?["completed"] as? Bool else {
+                return result(Self.invalidArgument("completed"))
+            }
+            store.isOnboardingCompleted = completed
+            result(configMap())
+
         default:
             result(FlutterMethodNotImplemented)
         }
@@ -163,6 +170,7 @@ final class AppBlockerPlugin: NSObject, FlutterPlugin {
             "blockedPackages": [String](),
             "blockedAppCount": store.selectedItemCount,
             "strictModeEnabled": store.isStrictModeEnabled,
+            "onboardingCompleted": store.isOnboardingCompleted,
             "blockCount": 0,
         ]
     }

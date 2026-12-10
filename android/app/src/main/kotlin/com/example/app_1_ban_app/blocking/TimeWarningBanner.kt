@@ -58,7 +58,8 @@ class TimeWarningBanner(private val service: AccessibilityService) {
         gravity = Gravity.CENTER
         setPadding(dp(20), dp(14), dp(20), dp(14))
         background = GradientDrawable().apply {
-            setColor(Color.rgb(0xB2, 0x3B, 0x1E))
+            // Meadow "ink": calm, and readable over any game.
+            setColor(Color.rgb(0x1B, 0x24, 0x21))
             cornerRadius = dp(16).toFloat()
         }
     }

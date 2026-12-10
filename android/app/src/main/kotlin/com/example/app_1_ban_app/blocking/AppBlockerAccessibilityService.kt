@@ -17,10 +17,11 @@ import android.view.accessibility.AccessibilityEvent
 import com.example.app_1_ban_app.schedule.AllowedEnd
 import com.example.app_1_ban_app.schedule.AppRule
 import com.example.app_1_ban_app.schedule.AppUsageTracker
+import com.example.app_1_ban_app.schedule.ClockFormat
 import com.example.app_1_ban_app.schedule.RuleDecision
 import com.example.app_1_ban_app.schedule.RuleEvaluator
 import com.example.app_1_ban_app.strictmode.StrictModeTargets
-import java.util.Locale
+import com.example.app_1_ban_app.subscription.TrialReminder
 import kotlin.math.abs
 
 /**
@@ -58,13 +59,23 @@ class AppBlockerAccessibilityService : AccessibilityService() {
      * queried on every window event. Only touched on the main thread.
      */
     private val allowedUntil = HashMap<String, RuleDecision.Allowed>()
+
+    /**
+     * Apps a parent opened from the block screen with the PIN, and until when (wall
+     * clock). Kept in memory only: if the service restarts, the apps close again.
+     * Unblocking the app or pausing blocking ends it (see reloadConfig).
+     * Only touched on the main thread.
+     */
+    private val parentUnlocks = HashMap<String, Long>()
     private val recheckRunnable = Runnable { recheckForegroundApp() }
 
     private lateinit var warningBanner: TimeWarningBanner
+    private lateinit var warningNotifier: TimeWarningNotifier
 
-    /** The app and end time the last "closes soon" warning was shown for. */
+    /** The app, end time and warning (5 or 1 min before) of the last "closes soon". */
     private var warnedPackage: String? = null
     private var warnedForEndMillis = 0L
+    private var warnedAtMillisBeforeEnd = 0L
 
     /**
      * After the phone is unlocked the app on top resumes without a new window event,
@@ -84,6 +95,10 @@ class AppBlockerAccessibilityService : AccessibilityService() {
 
     @Volatile
     private var strictModeEnabled = false
+
+    /** Without Premium, app rules pause: selected apps are always blocked. */
+    @Volatile
+    private var premiumActive = false
 
     /** Settings, uninstall dialog, app stores on this device. Resolved once per connection. */
     private var strictModeTargets: Set<String> = emptySet()
@@ -107,9 +122,18 @@ class AppBlockerAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         configStore = BlockingConfigStore(this)
-        overlay = BlockOverlay(this) { performGlobalAction(GLOBAL_ACTION_HOME) }
+        // Alarms are lost when the phone restarts; this service starts again after it.
+        TrialReminder(this).rearm()
+        overlay = BlockOverlay(
+            service = this,
+            // Usage access is what lets an unlocked app be closed again when its time ends.
+            canParentUnlock = { strictModeEnabled && usageTracker.hasAccess() },
+            onDismissed = { performGlobalAction(GLOBAL_ACTION_HOME) },
+            onParentUnlock = ::unlockForParent,
+        )
         usageTracker = AppUsageTracker(this)
         warningBanner = TimeWarningBanner(this)
+        warningNotifier = TimeWarningNotifier(this)
         val unlockFilter = IntentFilter(Intent.ACTION_USER_PRESENT)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             // System broadcasts still arrive; other apps cannot send to this receiver.
@@ -143,7 +167,6 @@ class AppBlockerAccessibilityService : AccessibilityService() {
             return
         }
         if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
-        if (strictModeEnabled && isAllowedCredentialScreen(event)) return
 
         val decision = if (packageName in blockedPackages) decide(packageName) else null
         when {
@@ -171,14 +194,28 @@ class AppBlockerAccessibilityService : AccessibilityService() {
         val now = System.currentTimeMillis()
         allowedUntil[packageName]?.let { cached -> if (now < cached.recheckAtMillis) return cached }
 
-        val rule = appRules[packageName] ?: AppRule.ALWAYS_BLOCKED
+        configStore.noteTime(now)
+        // Premium: paid, or the free trial (which ends by itself, also offline).
+        val onTrialOnly = !premiumActive && configStore.isTrialActive(now)
+        val rule = (if (premiumActive || onTrialOnly) appRules[packageName] else null)
+            ?: AppRule.ALWAYS_BLOCKED
         // The usage history is only read for rules with a daily limit.
         val usedToday = if (rule.hasTimeLimit) {
             (snapshot ?: usageTracker.snapshot(now))?.let { it.usedTodayMillis[packageName] ?: 0L }
         } else {
             0L
         }
-        val decision = RuleEvaluator.evaluate(rule, now, usedToday)
+        var decision = RuleEvaluator.evaluate(rule, now, usedToday)
+        // Allowed only thanks to the trial: look again when the trial ends.
+        val trialEnd = configStore.trialEndsAtMillis
+        if (onTrialOnly && decision is RuleDecision.Allowed && decision.recheckAtMillis > trialEnd) {
+            decision = decision.copy(recheckAtMillis = trialEnd)
+        }
+        val unlockedUntil = parentUnlocks[packageName]
+        if (unlockedUntil != null && now >= unlockedUntil) parentUnlocks.remove(packageName)
+        if (decision is RuleDecision.Blocked && unlockedUntil != null && now < unlockedUntil) {
+            decision = RuleDecision.Allowed(unlockedUntil, AllowedEnd.HOURS)
+        }
         if (decision is RuleDecision.Allowed) {
             allowedUntil[packageName] = decision
         } else {
@@ -188,38 +225,83 @@ class AppBlockerAccessibilityService : AccessibilityService() {
     }
 
     /**
-     * An allowed app is in front. Warns when its time ends within
-     * [WARNING_BEFORE_END_MS]; otherwise checks again when the warning is due, and that
-     * check schedules the final one.
+     * A parent entered the PIN on the block screen: let [packageName] open for
+     * [minutes], then open it. Its warning and closing work as for any allowed time.
+     * An accessibility service may start activities from the background.
      */
-    private fun onAllowed(packageName: String, decision: RuleDecision.Allowed) {
-        val endAt = decision.recheckAtMillis
-        val leftMillis = endAt - System.currentTimeMillis()
-        when {
-            decision.end == AllowedEnd.NONE -> scheduleRecheckAt(endAt)
-            leftMillis <= WARNING_BEFORE_END_MS -> {
-                warnOnce(packageName, decision, leftMillis)
-                scheduleRecheckAt(endAt)
-            }
-            else -> scheduleRecheckAt(endAt - WARNING_BEFORE_END_MS)
+    private fun unlockForParent(packageName: String, minutes: Int) {
+        parentUnlocks[packageName] = System.currentTimeMillis() + minutes * 60_000L
+        allowedUntil.remove(packageName)
+        Log.i(TAG, "Parent opened $packageName for $minutes min")
+        val launch = packageManager.getLaunchIntentForPackage(packageName)
+        if (launch == null) {
+            Log.w(TAG, "No launch intent for $packageName")
+            return
+        }
+        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        try {
+            startActivity(launch)
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "Could not open $packageName", e)
         }
     }
 
-    /** Once per app and end time, so repeated window events don't repeat it. */
-    private fun warnOnce(packageName: String, decision: RuleDecision.Allowed, leftMillis: Long) {
+    /**
+     * An allowed app is in front. Warns at each of [WARNINGS_BEFORE_END_MS] (5 min,
+     * then 1 min before its time ends), and checks again when the next warning, or
+     * the end itself, is due.
+     */
+    private fun onAllowed(packageName: String, decision: RuleDecision.Allowed) {
         val endAt = decision.recheckAtMillis
-        if (packageName == warnedPackage && abs(endAt - warnedForEndMillis) < WARNING_DEDUP_MS) return
+        if (decision.end == AllowedEnd.NONE) {
+            scheduleRecheckAt(endAt)
+            return
+        }
+        val leftMillis = endAt - System.currentTimeMillis()
+        // The latest warning whose time has come, e.g. 5 min when 3 min are left.
+        val dueWarning = WARNINGS_BEFORE_END_MS.filter { leftMillis <= it }.minOrNull()
+        if (dueWarning != null) warnOnce(packageName, decision, leftMillis, dueWarning)
+        val nextWarning = WARNINGS_BEFORE_END_MS.filter { it < leftMillis }.maxOrNull()
+        scheduleRecheckAt(if (nextWarning != null) endAt - nextWarning else endAt)
+    }
+
+    /**
+     * Once per app, end time and warning, so repeated window events don't repeat it.
+     * Shown as a banner over the app and, if allowed, as a notification.
+     */
+    private fun warnOnce(
+        packageName: String,
+        decision: RuleDecision.Allowed,
+        leftMillis: Long,
+        warning: Long,
+    ) {
+        val endAt = decision.recheckAtMillis
+        if (packageName == warnedPackage && warning == warnedAtMillisBeforeEnd &&
+            abs(endAt - warnedForEndMillis) < WARNING_DEDUP_MS
+        ) {
+            return
+        }
         warnedPackage = packageName
         warnedForEndMillis = endAt
+        warnedAtMillisBeforeEnd = warning
 
         val minutes = ((leftMillis + 59_999) / 60_000).coerceAtLeast(1)
+        val title = "${appLabel(packageName)} closes in $minutes min"
         val detail = if (decision.end == AllowedEnd.LIMIT) {
-            "Today's time limit is almost used up."
+            "Today’s time limit is almost used up."
         } else {
-            String.format(Locale.ROOT, "Allowed until %tH:%<tM.", endAt)
+            "Allowed until ${ClockFormat.ofMillis(endAt)}."
         }
         Log.i(TAG, "Warning: $packageName closes in $minutes min (${decision.end})")
-        warningBanner.show("${appLabel(packageName)} closes in $minutes min.\n$detail")
+        warningBanner.show("$title.\n$detail")
+        warningNotifier.show(
+            packageName = packageName,
+            title = title,
+            text = detail,
+            endAtMillis = endAt,
+            // A schedule's end is a fixed time; a time limit pauses when the app is left.
+            countDown = decision.end != AllowedEnd.LIMIT,
+        )
     }
 
     /** One pending check at a time: the app opened most recently decides the time. */
@@ -256,10 +338,11 @@ class AppBlockerAccessibilityService : AccessibilityService() {
     private fun blockApp(
         packageName: String,
         reason: BlockReason,
-        message: String = reason.message,
+        message: String? = null,
     ) {
         Log.i(TAG, "Blocking $packageName ($reason)")
         warningBanner.hide()
+        warningNotifier.cancel(packageName)
         overlay.show(packageName, reason, message = message)
         // Move the blocked app to the background so it stops running in front.
         val wentHome = performGlobalAction(GLOBAL_ACTION_HOME)
@@ -324,26 +407,20 @@ class AppBlockerAccessibilityService : AccessibilityService() {
         return className.contains("uninstall", ignoreCase = true)
     }
 
-    /**
-     * During PIN recovery, the phone's screen-lock confirmation must not be blocked even
-     * where it is part of Settings (e.g. AOSP "ConfirmLockPassword",
-     * "ConfirmDeviceCredentialActivity"). Only screens with such a class name, and only
-     * while our recovery prompt is open; the rest of Settings stays blocked.
-     */
-    private fun isAllowedCredentialScreen(event: AccessibilityEvent): Boolean {
-        if (!configStore.isCredentialScreenAllowed) return false
-        val className = event.className?.toString() ?: return false
-        return className.contains("Confirm", ignoreCase = true) &&
-            (className.contains("Lock", ignoreCase = true) ||
-                className.contains("Credential", ignoreCase = true))
-    }
-
     private fun reloadConfig() {
         protectionEnabled = configStore.isProtectionEnabled
         blockedPackages = configStore.blockedPackages
         strictModeEnabled = configStore.isStrictModeEnabled
+        premiumActive = configStore.isPremiumActive
         appRules = configStore.appRules
         allowedUntil.clear()
+        // A parent's "allow for 15 minutes" ends when the game is unblocked or
+        // blocking is paused: blocking it (or turning blocking on) again means now.
+        if (protectionEnabled) {
+            parentUnlocks.keys.retainAll(blockedPackages)
+        } else {
+            parentUnlocks.clear()
+        }
         val watched = watchedPackages()
         applyEventFilter(watched)
 
@@ -352,6 +429,7 @@ class AppBlockerAccessibilityService : AccessibilityService() {
         Log.i(
             TAG,
             "Config reloaded. enabled=$protectionEnabled strict=$strictModeEnabled " +
+                "premium=$premiumActive trialEnds=${configStore.trialEndsAtMillis} " +
                 "blocked=$blockedPackages rules=$appRules",
         )
     }
@@ -412,7 +490,7 @@ class AppBlockerAccessibilityService : AccessibilityService() {
         private const val LAUNCHER_GUARD_DEBOUNCE_MS = 1_000L
         private const val RECHECK_MARGIN_MS = 500L
         private const val UNLOCK_RECHECK_DELAY_MS = 1_000L
-        private const val WARNING_BEFORE_END_MS = 5 * 60_000L
+        private val WARNINGS_BEFORE_END_MS = listOf(5 * 60_000L, 60_000L)
         private const val WARNING_DEDUP_MS = 60_000L
 
         private val CONFIG_KEYS = setOf(
@@ -420,6 +498,8 @@ class AppBlockerAccessibilityService : AccessibilityService() {
             BlockingConfigStore.KEY_BLOCKED_PACKAGES,
             BlockingConfigStore.KEY_STRICT_MODE_ENABLED,
             BlockingConfigStore.KEY_APP_RULES,
+            BlockingConfigStore.KEY_PREMIUM_ACTIVE,
+            BlockingConfigStore.KEY_TRIAL_ENDS_AT,
         )
 
         /**

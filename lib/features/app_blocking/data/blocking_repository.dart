@@ -22,9 +22,31 @@ class BlockingRepository {
       BlockingConfig.fromMap(await _bridge.invokeMap('pickApps'));
 
   /// Stores [pin] as the new parent PIN and turns on Strict mode and protection.
-  Future<BlockingConfig> enableStrictMode(String pin) async =>
+  /// [ownerEmail] (Android: required) is the parent account whose password
+  /// resets a forgotten PIN.
+  Future<BlockingConfig> enableStrictMode(
+    String pin, {
+    String? ownerEmail,
+  }) async => BlockingConfig.fromMap(
+    await _bridge.invokeMap('enableStrictMode', {
+      'pin': pin,
+      'ownerEmail': ownerEmail,
+    }),
+  );
+
+  /// The parent PIN for another protected action (signing out, deleting the
+  /// account). Strict mode stays on. Fails with an AppException for a wrong
+  /// PIN or during the lockout period.
+  Future<BlockingConfig> verifyParentPin(String pin) async =>
       BlockingConfig.fromMap(
-        await _bridge.invokeMap('enableStrictMode', {'pin': pin}),
+        await _bridge.invokeMap('verifyParentPin', {'pin': pin}),
+      );
+
+  /// A forgotten PIN, after the account password was confirmed: a new PIN,
+  /// Strict mode stays on.
+  Future<BlockingConfig> resetParentPin(String pin) async =>
+      BlockingConfig.fromMap(
+        await _bridge.invokeMap('resetParentPin', {'pin': pin}),
       );
 
   /// Fails with an AppException for a wrong PIN or during the lockout period.
@@ -33,20 +55,20 @@ class BlockingRepository {
         await _bridge.invokeMap('disableStrictMode', {'pin': pin}),
       );
 
-  /// Forgotten PIN, step 1: the phone's screen lock is confirmed, then the
-  /// waiting period starts.
-  Future<BlockingConfig> requestPinRecovery() async =>
-      BlockingConfig.fromMap(await _bridge.invokeMap('requestPinRecovery'));
+  Future<BlockingConfig> setOnboardingCompleted(bool completed) async =>
+      BlockingConfig.fromMap(
+        await _bridge.invokeMap('setOnboardingCompleted', {
+          'completed': completed,
+        }),
+      );
 
-  Future<BlockingConfig> cancelPinRecovery() async =>
-      BlockingConfig.fromMap(await _bridge.invokeMap('cancelPinRecovery'));
-
-  /// Forgotten PIN, step 2 (after the wait): screen lock again, Strict mode off.
-  Future<BlockingConfig> completePinRecovery() async =>
-      BlockingConfig.fromMap(await _bridge.invokeMap('completePinRecovery'));
-
-  Future<void> openScreenLockSettings() =>
-      _bridge.invokeVoid('openScreenLockSettings');
+  /// "Allow it" on a found game: Home stops suggesting it. Nothing is unblocked.
+  Future<BlockingConfig> allowGameSuggestion(String packageName) async =>
+      BlockingConfig.fromMap(
+        await _bridge.invokeMap('allowGameSuggestion', {
+          'packageName': packageName,
+        }),
+      );
 
   Future<BlockingConfig> setBlockedPackages(Set<String> packages) async =>
       BlockingConfig.fromMap(

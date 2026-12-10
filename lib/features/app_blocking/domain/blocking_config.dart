@@ -7,9 +7,9 @@ class BlockingConfig {
     required this.strictModeEnabled,
     required this.blockCount,
     this.scheduledAppCount = 0,
-    this.deviceSecure = true,
-    this.pinRecoveryAvailableAt,
-    this.pinRecoveryDelay = const Duration(hours: 24),
+    this.onboardingCompleted = false,
+    this.allowedGameSuggestions = const {},
+    this.pinOwnerEmail,
     this.lastBlockedPackage,
     this.lastBlockedAt,
   });
@@ -38,15 +38,16 @@ class BlockingConfig {
   /// Settings/uninstall are blocked and our controls are locked behind the parent PIN.
   final bool strictModeEnabled;
 
-  /// Android: the phone has a screen lock. Strict mode requires one, because
-  /// it is how a forgotten parent PIN is recovered. (Not reported on iOS.)
-  final bool deviceSecure;
+  /// The first-launch introduction and setup guide were finished or skipped.
+  final bool onboardingCompleted;
 
-  /// When a requested PIN reset becomes available; null if none was requested.
-  final DateTime? pinRecoveryAvailableAt;
+  /// Android: found games the parent chose to allow, so Home stops suggesting
+  /// them.
+  final Set<String> allowedGameSuggestions;
 
-  /// Waiting time before a requested reset is possible (24 h).
-  final Duration pinRecoveryDelay;
+  /// The parent account (email) that set the PIN (lower case). A forgotten PIN
+  /// is reset with its password. Null for PINs from older versions.
+  final String? pinOwnerEmail;
 
   /// How many times the native service has blocked an app (all time).
   final int blockCount;
@@ -55,7 +56,6 @@ class BlockingConfig {
 
   factory BlockingConfig.fromMap(Map<String, Object?> map) {
     final lastBlockedAtMillis = (map['lastBlockedAtMillis'] as int?) ?? 0;
-    final recoveryAtMillis = (map['pinRecoveryAvailableAtMillis'] as int?) ?? 0;
     final blockedPackages = {
       ...((map['blockedPackages'] as List<Object?>?) ?? const [])
           .cast<String>(),
@@ -65,17 +65,14 @@ class BlockingConfig {
       blockedPackages: blockedPackages,
       blockedAppCount: map['blockedAppCount'] as int? ?? blockedPackages.length,
       scheduledAppCount: map['scheduledAppCount'] as int? ?? 0,
+      onboardingCompleted: map['onboardingCompleted'] as bool? ?? false,
+      allowedGameSuggestions: {
+        ...((map['allowedGameSuggestions'] as List<Object?>?) ?? const [])
+            .cast<String>(),
+      },
       strictModeEnabled: map['strictModeEnabled'] as bool? ?? false,
       blockCount: map['blockCount'] as int? ?? 0,
-      deviceSecure: map['deviceSecure'] as bool? ?? true,
-      pinRecoveryAvailableAt: recoveryAtMillis > 0
-          ? DateTime.fromMillisecondsSinceEpoch(recoveryAtMillis)
-          : null,
-      pinRecoveryDelay: Duration(
-        milliseconds:
-            map['pinRecoveryDelayMillis'] as int? ??
-            const Duration(hours: 24).inMilliseconds,
-      ),
+      pinOwnerEmail: map['pinOwnerEmail'] as String?,
       lastBlockedPackage: map['lastBlockedPackage'] as String?,
       lastBlockedAt: lastBlockedAtMillis > 0
           ? DateTime.fromMillisecondsSinceEpoch(lastBlockedAtMillis)

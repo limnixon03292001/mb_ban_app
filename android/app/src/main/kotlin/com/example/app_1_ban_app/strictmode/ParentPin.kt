@@ -27,16 +27,31 @@ class ParentPin(context: Context) {
         data class LockedOut(val secondsLeft: Long) : VerifyResult
     }
 
-    fun set(pin: String) {
+    /**
+     * Stores a new PIN. [ownerEmail] is the parent account's email: a forgotten PIN
+     * can only be reset with a code sent to that address. Null keeps the current
+     * owner (resetting the PIN doesn't change who owns it).
+     */
+    fun set(pin: String, ownerEmail: String? = null) {
         require(isValidFormat(pin)) { "The PIN must be 4 to 8 digits." }
         val salt = ByteArray(SALT_BYTES).also { SecureRandom().nextBytes(it) }
-        prefs.edit()
+        val editor = prefs.edit()
+        if (ownerEmail != null) editor.putString(KEY_OWNER_EMAIL, ownerEmail.lowercase())
+        editor
             .putString(KEY_SALT, encode(salt))
             .putString(KEY_HASH, encode(hash(pin, salt)))
             .putInt(KEY_FAILED_ATTEMPTS, 0)
             .putLong(KEY_LOCKED_UNTIL, 0L)
             .apply()
     }
+
+    /** The parent account (email) that set the PIN, lower case; null for older PINs. */
+    val ownerEmail: String?
+        get() = prefs.getString(KEY_OWNER_EMAIL, null)
+
+    /** False until a parent has set a PIN. */
+    val isSet: Boolean
+        get() = prefs.contains(KEY_HASH) && prefs.contains(KEY_SALT)
 
     fun verify(pin: String): VerifyResult {
         val now = System.currentTimeMillis()
@@ -87,6 +102,7 @@ class ParentPin(context: Context) {
         private const val KEY_HASH = "hash"
         private const val KEY_FAILED_ATTEMPTS = "failed_attempts"
         private const val KEY_LOCKED_UNTIL = "locked_until"
+        private const val KEY_OWNER_EMAIL = "owner_email"
 
         private const val SALT_BYTES = 16
         private const val ITERATIONS = 10_000

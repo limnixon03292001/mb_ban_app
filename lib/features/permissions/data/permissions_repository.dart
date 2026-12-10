@@ -23,6 +23,11 @@ class PermissionsRepository {
       _bridge.invokeVoid('openAppDetailsSettings');
 
   /// Android only: Settings > Usage access (for daily time limits).
+  /// Android only: the system's "Allow notifications?" dialog, or the app's
+  /// notification settings once Android no longer shows it.
+  Future<void> requestNotifications() =>
+      _bridge.invokeVoid('requestNotifications');
+
   Future<void> openUsageAccessSettings() =>
       _bridge.invokeVoid('openUsageAccessSettings');
 }

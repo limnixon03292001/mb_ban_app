@@ -19,36 +19,50 @@ class BlockingController extends ChangeNotifier {
   String? _error;
   String? get error => _error;
 
-  /// Background refresh (also on app resume). Keeps any error on screen: e.g. a
-  /// cancelled screen-lock prompt reports its error just before the app resumes.
+  /// Background refresh (also on app resume). Keeps any error on screen.
   Future<void> load() => _run(_repository.getConfig, clearError: false);
 
-  Future<void> setProtectionEnabled(bool enabled) =>
+  Future<bool> setProtectionEnabled(bool enabled) =>
       _run(() => _repository.setProtectionEnabled(enabled));
 
   /// iOS only: choose apps in Apple's picker.
   Future<bool> pickApps() => _run(_repository.pickApps);
 
-  Future<bool> enableStrictMode(String pin) =>
-      _run(() => _repository.enableStrictMode(pin));
+  Future<bool> enableStrictMode(String pin, {String? ownerEmail}) =>
+      _run(() => _repository.enableStrictMode(pin, ownerEmail: ownerEmail));
 
   Future<bool> disableStrictMode(String pin) =>
       _run(() => _repository.disableStrictMode(pin));
 
-  Future<bool> requestPinRecovery() => _run(_repository.requestPinRecovery);
-
-  Future<bool> cancelPinRecovery() => _run(_repository.cancelPinRecovery);
-
-  Future<bool> completePinRecovery() => _run(_repository.completePinRecovery);
-
-  Future<void> openScreenLockSettings() async {
+  /// The parent PIN for another protected action; Strict mode stays on.
+  /// Returns null when it's right, otherwise why not (wrong, locked out).
+  /// Doesn't touch [error]: that one is shown on Home and other screens.
+  Future<String?> verifyParentPin(String pin) async {
     try {
-      await _repository.openScreenLockSettings();
+      _config = await _repository.verifyParentPin(pin);
+      return null;
     } on AppException catch (e) {
-      _error = e.message;
-      notifyListeners();
+      return e.message;
     }
   }
+
+  /// Leaving the screen that showed [error] (e.g. a wrong PIN on Parent PIN),
+  /// so it doesn't follow the parent to Home.
+  void clearError() {
+    if (_error == null) return;
+    _error = null;
+    notifyListeners();
+  }
+
+  /// A forgotten PIN: only after the account password was confirmed.
+  Future<bool> resetParentPin(String pin) =>
+      _run(() => _repository.resetParentPin(pin));
+
+  Future<bool> setOnboardingCompleted(bool completed) =>
+      _run(() => _repository.setOnboardingCompleted(completed));
+
+  Future<bool> allowGameSuggestion(String packageName) =>
+      _run(() => _repository.allowGameSuggestion(packageName));
 
   /// Returns true when saved, so screens can close only on success.
   Future<bool> saveBlockedPackages(Set<String> packages) =>

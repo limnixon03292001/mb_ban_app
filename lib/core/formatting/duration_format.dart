@@ -14,8 +14,30 @@ String formatMinutes(int totalMinutes) {
   return '$hours h $minutes min';
 }
 
-/// "18:05" (24-hour clock, like the blocked screen).
+/// "6:05 PM", "12:00 AM": a 12-hour clock, the easiest for most parents to
+/// read. Same format as the native block screen and warnings (ClockFormat.kt).
+/// The end of the day (minute 1440) is midnight, "12:00 AM".
 String formatClock(int minuteOfDay) {
-  String two(int value) => value.toString().padLeft(2, '0');
-  return '${two(minuteOfDay ~/ 60)}:${two(minuteOfDay % 60)}';
+  final hour24 = (minuteOfDay ~/ 60) % 24;
+  final minute = (minuteOfDay % 60).toString().padLeft(2, '0');
+  final hour12 = hour24 % 12 == 0 ? 12 : hour24 % 12;
+  return '$hour12:$minute ${hour24 < 12 ? 'AM' : 'PM'}';
+}
+
+/// The time of day of [time], as [formatClock] writes it.
+String formatTimeOf(DateTime time) => formatClock(time.hour * 60 + time.minute);
+
+/// "2 days 5 h", "5 h 20 min", "12 min", "less than a minute": time left,
+/// rounded down, at most two parts.
+String formatTimeLeft(Duration left) {
+  if (left.inMinutes < 1) return 'less than a minute';
+  final days = left.inDays;
+  final hours = left.inHours % 24;
+  final minutes = left.inMinutes % 60;
+  if (days > 0) {
+    final dayText = days == 1 ? '1 day' : '$days days';
+    return hours == 0 ? dayText : '$dayText $hours h';
+  }
+  if (hours > 0) return minutes == 0 ? '$hours h' : '$hours h $minutes min';
+  return '$minutes min';
 }

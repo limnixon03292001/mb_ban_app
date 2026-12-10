@@ -2,7 +2,6 @@ package com.example.app_1_ban_app.schedule
 
 import com.example.app_1_ban_app.blocking.BlockReason
 import java.util.Calendar
-import java.util.Locale
 
 sealed interface RuleDecision {
     /**
@@ -11,8 +10,8 @@ sealed interface RuleDecision {
      */
     data class Allowed(val recheckAtMillis: Long, val end: AllowedEnd) : RuleDecision
 
-    /** Blocked; [message] is shown on the blocked screen. */
-    data class Blocked(val reason: BlockReason, val message: String) : RuleDecision
+    /** Blocked; [message] is the detail line on the block screen (null: the reason's own). */
+    data class Blocked(val reason: BlockReason, val message: String?) : RuleDecision
 }
 
 enum class AllowedEnd {
@@ -35,7 +34,7 @@ object RuleEvaluator {
      */
     fun evaluate(rule: AppRule, nowMillis: Long, usedTodayMillis: Long?): RuleDecision {
         if (rule.isAlwaysBlocked) {
-            return RuleDecision.Blocked(BlockReason.BLOCKED_APP, BlockReason.BLOCKED_APP.message)
+            return RuleDecision.Blocked(BlockReason.BLOCKED_APP, message = null)
         }
         val now = calendarAt(nowMillis)
         val today = isoDay(now)
@@ -56,7 +55,7 @@ object RuleEvaluator {
             if (usedTodayMillis == null) {
                 return RuleDecision.Blocked(
                     BlockReason.NO_USAGE_ACCESS,
-                    BlockReason.NO_USAGE_ACCESS.message,
+                    message = null,
                 )
             }
             val leftMillis = limitMinutes * 60_000L - usedTodayMillis
@@ -116,8 +115,7 @@ object RuleEvaluator {
         return "$days, $hours"
     }
 
-    private fun formatClock(minute: Int) =
-        String.format(Locale.ROOT, "%02d:%02d", minute / 60, minute % 60)
+    private fun formatClock(minute: Int) = ClockFormat.ofMinute(minute)
 
     private fun formatMinutes(minutes: Int): String = when {
         minutes < 60 -> "$minutes min"

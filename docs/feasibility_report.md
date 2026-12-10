@@ -63,9 +63,10 @@ System ──binds──▶ AppBlockerAccessibilityService ◀──────
 |---|---|---|
 | Accessibility service (user enables in Settings) | **Yes** | Android shows "Allow … to have full control of your device?" |
 | "Allow restricted settings" | Only on Android 13+, and only for sideloaded APKs | An extra setup step, not a requirement for blocking. Needed when the APK is installed from a browser or file manager, not an app store. Not needed for adb or Play installs, and does not exist on Android 12 and older. **Not tested** |
-| Usage access (user enables in Settings) | Only for **daily time limits** (section 10) | Also lets an app that is open when its allowed time ends be closed. Without it, apps with a limit stay blocked (fails closed) |
-| Display over other apps / notifications | No | |
-| Manifest permissions | `USE_BIOMETRIC` (normal, PIN recovery), `PACKAGE_USAGE_STATS` (only lists the app under Usage access) | |
+| Usage access (user enables in Settings) | For **daily time limits** and the **parent PIN on the block screen** (section 10) | Also lets an app that is open when its allowed time ends be closed. Without it, apps with a limit stay blocked (fails closed) and the block screen offers no PIN. Setup waits for it |
+| Notifications (`POST_NOTIFICATIONS`, asked on Android 13+) | Recommended; setup asks for it | The 5- and 1-minute "closes soon" warnings also appear as a notification. Without it only the on-screen banner warns |
+| Display over other apps | No | |
+| Manifest permissions | `PACKAGE_USAGE_STATS` (only lists the app under Usage access), `POST_NOTIFICATIONS` (runtime on Android 13+) | |
 
 ## 5. Test results (emulator, Android 17 / API 37, debug build installed via adb)
 
@@ -241,41 +242,26 @@ remove protection, and unlock with a PIN or similar condition.
   `canRetrieveWindowContent` (reading screen content) and more Play disclosure.
 * **Forgotten PIN:** see "PIN recovery" below.
 
-### PIN recovery (phone screen lock + waiting period)
+### PIN recovery (account password)
 
-* Strict mode can only be turned on when the phone has a **screen lock** (PIN, pattern
-  or password). Without one, the card shows "Set up screen lock", which opens Android's
-  "Choose screen lock" screen. The lock cannot be removed later, because Settings is
-  blocked while Strict mode is on.
-* **Forgot PIN?** → the phone's screen-lock check (Android 11+: system `BiometricPrompt`
-  with **device credential only**, so a child's enrolled fingerprint can't pass;
-  Android 7–10: the KeyguardManager confirmation screen) → a **24-hour countdown**
-  appears on the Strict mode card. Anyone can cancel it, and the correct parent PIN
-  also cancels it.
-* After the wait: **Reset PIN now** → screen lock again → Strict mode turns off, and a
-  new PIN is set the next time it is turned on.
-* **Why the wait:** on a child's phone the child usually knows the screen lock. The
-  delay makes it useless as a quick bypass, and a parent sees the pending reset.
-  Moving the clock forward is not possible, because date & time live in the blocked
-  Settings app.
-* While the screen-lock check is open, Strict mode lets exactly that screen through
-  (class names like `ConfirmLockPassword`), because on some versions it is part of
-  Settings. Everything else in Settings stays blocked.
-* The wait is **24 hours in every build**. (The emulator test below ran with a temporary
-  2-minute wait in debug builds, which has since been removed.)
-* Without a backend the PIN is still unrecoverable if **both** the parent PIN and the
-  screen lock are forgotten (then: factory reset).
+* Strict mode can only be turned on after the parent **signs in to their account**
+  (email + password, confirmed email). The PIN is tied to that account
+  (`ParentPin.ownerEmail`). Before turning it on, the parent ticks "this email isn't
+  signed in on this phone".
+* **Forgot PIN?** (Strict mode stays on): type the account password again, or sign in
+  to that account (another account doesn't work), then choose a new PIN. Forgot the
+  password too: Firebase emails that account a reset link.
+* No server of our own, nothing to keep running.
+* **Needs internet.** The PIN itself works offline; only a reset needs a connection.
+* **Lost both the PIN and the account email:** no way back in through the app. Android's
+  **safe mode** turns off third-party apps, so the app can be uninstalled
+  (`docs/support_guide.md`). The same is a known bypass for a child.
+* **Replaced:** the screen lock plus a 24-hour wait (the child usually knows the screen
+  lock); an emailed code from our own server; a support unlock through Firestore (both
+  dropped as too complex; the support unlock may come back).
+* **Gap:** if the parent's email is signed in on the child's phone anyway, the child
+  could reset the account password. Sign-up and Strict mode both warn about it.
 
-**Emulator test (Android 17), all passed:** screen-lock check shown as the system
-`BiometricPrompt` window and not blocked by Strict mode · countdown started ("Available
-in 2 min") · Settings still blocked during the wait (exception closed again) · wrong
-screen-lock code + Back: Strict mode stays on, "Authentication canceled" shown · after
-the wait, correct screen lock → Strict mode off, pending reset cleared · no screen lock
-→ "Set up screen lock" opens `ChooseLockGeneric`. Not yet tested on the OnePlus.
-
-Bug found and fixed during this test: the Home screen's refresh-on-resume cleared error
-messages arriving as the app returned from a system prompt. Background refreshes no
-longer clear errors.
 * Google Play: blocking the uninstall / disable screens is only permitted for parental
   controls authorised by a guardian, with prominent disclosure and consent.
 
@@ -333,8 +319,12 @@ How it works (`schedule/` in the Kotlin code):
   the banner "Chrome closes in 5 min. Today's time limit is almost used up." appeared
   at **18:09:27** over the running app, and Chrome was closed at **18:14:27**. A rule
   saved in the older one-limit format loaded as "max 15 min a day".
-* Saved rules reload correctly in the editor. Not yet tested: phone reboot, Strict mode
-  with rules, "Usage access off", a real phone (OnePlus).
+* Saved rules reload correctly in the editor.
+* **OnePlus (ColorOS, Android 16), 2026-12-09:** daily limit and 5-minute warning
+  tested by the user on the phone. A "Tuesday only" rule blocked Clash of Clans on a
+  Wednesday ("Allowed Tue, all day. Available again on Tuesday."), and a rule saved in
+  the older one-limit format loaded correctly.
+* Not yet tested: phone reboot, Strict mode with rules, "Usage access off".
 
 Limitations:
 
@@ -344,6 +334,9 @@ Limitations:
   and active, but when time runs out only the most recently opened app is checked. A
   limited app kept open beside another app is blocked the next time it is opened.
 * One time window per day (the same hours on every allowed day).
+* Warnings come at 5 minutes and again at 1 minute before the end, as a banner and (if
+  allowed) a notification. A schedule's notification counts down; a time limit's does not,
+  because the limit pauses while the app is closed.
 * Without Usage access the warning only appears when an app is opened with less than
   5 minutes left, not while it is already open.
 

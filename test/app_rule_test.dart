@@ -15,7 +15,7 @@ void main() {
           startMinute: 10 * 60,
           endMinute: 18 * 60 + 30,
         ).summary,
-        'Allowed weekends, 10:00–18:30',
+        'Allowed weekends, 10:00 AM–6:30 PM',
       );
       expect(
         const AppRule(allowedDays: {3, 1}, dailyLimits: {1: 90, 3: 90}).summary,
@@ -27,6 +27,48 @@ void main() {
           dailyLimits: {1: 30, 3: 30},
         ).summary,
         'Allowed Mon, Wed, Sat · max 30 min Mon, Wed; no limit Sat',
+      );
+    });
+  });
+
+  group('AppRule.sentenceFor', () {
+    test('says each kind of rule in plain words', () {
+      expect(
+        AppRule.alwaysBlocked.sentenceFor('Roblox'),
+        'Roblox stays closed.',
+      );
+      expect(
+        const AppRule(
+          allowedDays: {1, 2, 3, 4, 5},
+          startMinute: 15 * 60,
+          endMinute: 18 * 60,
+        ).sentenceFor('Roblox'),
+        'Roblox can be played on Mon–Fri, between 3:00 PM and 6:00 PM.',
+      );
+      expect(
+        AppRule.defaultAllowed.sentenceFor('Roblox'),
+        'Roblox can be played for up to 1 h a day, at any time.',
+      );
+      expect(
+        const AppRule(
+          allowedDays: {1, 2, 3, 4, 5, 6, 7},
+          startMinute: 15 * 60,
+          endMinute: 18 * 60,
+          dailyLimits: {1: 60, 2: 60, 3: 60, 4: 60, 5: 60, 6: 60, 7: 60},
+        ).sentenceFor('Roblox'),
+        'Roblox can be played every day between 3:00 PM and 6:00 PM, for up to '
+        '1 h a day.',
+      );
+    });
+
+    test('names different limits per day', () {
+      expect(
+        const AppRule(
+          allowedDays: {1, 3, 6},
+          dailyLimits: {1: 30, 3: 30},
+        ).sentenceFor('Roblox'),
+        'Roblox can be played on Mon, Wed, Sat, for up to 30 min on '
+        'Mon, Wed and no limit on Sat.',
       );
     });
   });

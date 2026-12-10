@@ -19,6 +19,12 @@ final class BlockingConfigStore {
         set { defaults.set(newValue, forKey: Keys.strictModeEnabled) }
     }
 
+    /// The first-launch introduction and setup guide were finished (or skipped).
+    var isOnboardingCompleted: Bool {
+        get { defaults.bool(forKey: Keys.onboardingCompleted) }
+        set { defaults.set(newValue, forKey: Keys.onboardingCompleted) }
+    }
+
     var selection: FamilyActivitySelection {
         get {
             guard let data = defaults.data(forKey: Keys.selection) else {
@@ -51,5 +57,6 @@ final class BlockingConfigStore {
         static let protectionEnabled = "protection_enabled"
         static let strictModeEnabled = "strict_mode_enabled"
         static let selection = "family_activity_selection"
+        static let onboardingCompleted = "onboarding_completed"
     }
 }

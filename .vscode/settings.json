@@ -1,0 +1,5 @@
+{
+  // Every run from VS Code (Run button, F5, "Run" above main) gets the
+  // RevenueCat and Firebase keys. Without them, Premium is unlocked in debug.
+  "dart.flutterRunAdditionalArgs": ["--dart-define-from-file=keys.json"]
+}

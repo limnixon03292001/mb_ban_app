@@ -4,6 +4,7 @@ class PermissionStatus {
     required this.granted,
     required this.active,
     this.usageAccessGranted = false,
+    this.notificationsAllowed = false,
   });
 
   static const unknown = PermissionStatus(granted: false, active: false);
@@ -20,6 +21,9 @@ class PermissionStatus {
   /// an app that is open when its allowed time ends.
   final bool usageAccessGranted;
 
+  /// Android: notifications are allowed, for the "closes in 5 min" warnings.
+  final bool notificationsAllowed;
+
   bool get canBlock => granted && active;
 
   factory PermissionStatus.fromMap(Map<String, Object?> map) {
@@ -34,6 +38,7 @@ class PermissionStatus {
       granted: map['accessibilityServiceEnabled'] as bool? ?? false,
       active: map['accessibilityServiceRunning'] as bool? ?? false,
       usageAccessGranted: map['usageAccessGranted'] as bool? ?? false,
+      notificationsAllowed: map['notificationsAllowed'] as bool? ?? false,
     );
   }
 }

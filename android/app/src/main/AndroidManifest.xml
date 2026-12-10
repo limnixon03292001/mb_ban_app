@@ -1,13 +1,12 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
-    <!-- Normal permission (granted at install, no prompt): lets PIN recovery show
-         the system screen-lock confirmation (BiometricPrompt, device credential only). -->
-    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <!-- "Usage access" for daily time limits. Declaring it only lists the app under
          Settings > Usage access; the user still has to switch it on there. -->
     <uses-permission
         android:name="android.permission.PACKAGE_USAGE_STATS"
         tools:ignore="ProtectedPermissions" />
+    <!-- "Closes in 5 min" warnings as notifications. Asked for on Android 13+. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
         android:label="App Blocker"
@@ -50,6 +49,11 @@
                 android:name="android.accessibilityservice"
                 android:resource="@xml/app_blocker_accessibility_service" />
         </service>
+
+        <!-- "Your free trial ends tomorrow" (TrialReminder). Only our own alarm sends it. -->
+        <receiver
+            android:name=".subscription.TrialReminderReceiver"
+            android:exported="false" />
 
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->

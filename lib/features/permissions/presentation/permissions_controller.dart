@@ -31,6 +31,8 @@ class PermissionsController extends ChangeNotifier {
   Future<void> openAppDetailsSettings() =>
       _run(_repository.openAppDetailsSettings);
 
+  Future<void> requestNotifications() => _run(_repository.requestNotifications);
+
   Future<void> openUsageAccessSettings() =>
       _run(_repository.openUsageAccessSettings);
 

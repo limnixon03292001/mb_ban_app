@@ -1,8 +1,15 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/platform/app_platform.dart';
+import '../../../core/ui/app_tokens.dart';
+import '../../../core/ui/cards.dart';
+import '../../../core/ui/pills.dart';
+import '../../../core/ui/tone.dart';
+import 'permission_guide_sheet.dart';
 import 'permissions_controller.dart';
 
+/// "Phone permissions": what the app needs from the phone, each named by
+/// what it does, with Android's own name underneath.
 class PermissionsScreen extends StatefulWidget {
   const PermissionsScreen({super.key, required this.controller});
 
@@ -35,149 +42,128 @@ class _PermissionsScreenState extends State<PermissionsScreen> {
   Widget build(BuildContext context) {
     final controller = widget.controller;
     return Scaffold(
-      appBar: AppBar(title: const Text('Permissions')),
-      body: ListenableBuilder(
-        listenable: controller,
-        builder: (context, _) {
-          return ListView(
-            padding: const EdgeInsets.all(16),
+      appBar: AppBar(title: const Text('Phone permissions')),
+      body: SafeArea(
+        top: false,
+        child: ListenableBuilder(
+          listenable: controller,
+          builder: (context, _) => ListView(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpace.edge,
+              AppSpace.xxs,
+              AppSpace.edge,
+              AppSpace.edge,
+            ),
             children: [
-              ...(isIOS ? _iosCards(controller) : _androidCards(controller)),
+              Text(
+                isIOS
+                    ? 'iPhone and iPad use one Screen Time permission, '
+                          'approved by a parent.'
+                    : 'Android asks you to allow these yourself. The app only '
+                          'checks which app is open. It doesn’t read messages '
+                          'or photos.',
+                style: AppText.lead,
+              ),
+              const SizedBox(height: AppSpace.lg),
+              if (isIOS) _iosCard(controller) else _androidCard(controller),
               if (controller.error != null)
-                Text(
-                  controller.error!,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                Padding(
+                  padding: const EdgeInsets.only(top: AppSpace.sm),
+                  child: Text(
+                    controller.error!,
+                    style: AppText.small.copyWith(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
                 ),
+              if (!isIOS) ...[
+                const SizedBox(height: AppSpace.lg),
+                const NoteCard(
+                  tone: Tone.paused,
+                  text:
+                      'Not needed: “Display over other apps”. The screen your '
+                      'child sees comes from the accessibility service itself.',
+                ),
+              ],
             ],
-          );
-        },
+          ),
+        ),
       ),
     );
   }
 
-  /// iOS: one permission, Screen Time access, approved by a parent.
-  List<Widget> _iosCards(PermissionsController controller) => [
-    _PermissionCard(
-      title: 'Screen Time access (required)',
-      granted: controller.status.granted,
-      statusText: controller.status.granted ? 'Approved' : 'Not approved yet',
-      explanation:
-          'Lets App Blocker block the apps you choose, using Apple\'s Screen '
-          'Time. This device must be signed in with your child\'s Apple '
-          'Account, in your Family Sharing group. A parent approves with '
-          'their own Apple Account. After that, your child cannot turn '
-          'Screen Time access off or delete App Blocker without you.',
-      buttonLabel: 'Request access',
-      onPressed: controller.requestScreenTimeAccess,
-    ),
-  ];
-
-  /// Android: the accessibility service, plus "restricted settings" for sideloads.
-  List<Widget> _androidCards(PermissionsController controller) {
+  Widget _androidCard(PermissionsController controller) {
     final status = controller.status;
-    return [
-      _PermissionCard(
-        title: '1. Accessibility service (required)',
-        granted: status.granted,
-        statusText: switch ((status.granted, status.active)) {
-          (true, true) => 'Enabled and running',
-          (true, false) =>
-            'Enabled in Settings, but the service is not running. '
-                'Turn it off and on again.',
-          _ => 'Disabled',
-        },
-        explanation:
-            'Lets the app see which app is opened, so it can cover a '
-            'blocked app with the "blocked" screen. In Settings, open '
-            'Accessibility > "App Blocker protection" (sometimes under '
-            '"Downloaded apps" or "Installed apps") and switch it on.',
-        buttonLabel: 'Open Accessibility settings',
-        onPressed: controller.openAccessibilitySettings,
-      ),
-      _PermissionCard(
-        title: '2. Allow restricted settings (Android 13+, if needed)',
-        explanation:
-            'If the switch above is greyed out with a "Restricted '
-            'setting" message, Android is protecting you because the '
-            'app was not installed from an app store. Open App info, '
-            'tap the ⋮ menu > "Allow restricted settings", then return '
-            'to step 1.',
-        buttonLabel: 'Open App info',
-        onPressed: controller.openAppDetailsSettings,
-      ),
-      _PermissionCard(
-        title: '3. Usage access (for time limits)',
-        granted: status.usageAccessGranted,
-        statusText: status.usageAccessGranted ? 'Allowed' : 'Not allowed',
-        explanation:
-            'Lets App Blocker measure how long each app was used today, for '
-            'daily time limits, and close an app that is still open when its '
-            'allowed time ends. Find App Blocker in the list and allow it. '
-            'Not needed if every selected app is simply always blocked. Set '
-            'this up before turning on Strict mode, which locks Settings.',
-        buttonLabel: 'Open Usage access settings',
-        onPressed: controller.openUsageAccessSettings,
-      ),
-      const Card(
-        child: Padding(
-          padding: EdgeInsets.all(16),
-          child: Text(
-            'Not required: "Display over other apps". The blocked screen '
-            'uses an accessibility overlay, which needs no extra permission.',
+    return RowGroup(
+      children: [
+        for (final permission in PhonePermission.values)
+          NavRow(
+            title: permission.title,
+            subtitle: permission.subtitle,
+            trailing: permission.isOn(status)
+                ? const StatusChip('On', tone: Tone.protected)
+                : const StatusChip('Turn on', tone: Tone.attention),
+            onTap: () => showPermissionGuide(
+              context,
+              permission: permission,
+              controller: controller,
+            ),
           ),
-        ),
-      ),
-    ];
+        // Shown only when relevant, so it doesn't confuse everyone else.
+        if (status.granted && !status.active)
+          const Padding(
+            padding: EdgeInsets.all(AppSpace.md),
+            child: NoteCard(
+              tone: Tone.attention,
+              text:
+                  'Accessibility is on in Settings, but not running. Switch it '
+                  'off and on again.',
+            ),
+          ),
+      ],
+    );
   }
-}
 
-class _PermissionCard extends StatelessWidget {
-  const _PermissionCard({
-    required this.title,
-    required this.explanation,
-    required this.buttonLabel,
-    required this.onPressed,
-    this.granted,
-    this.statusText,
-  });
-
-  final String title;
-  final String explanation;
-  final String buttonLabel;
-  final VoidCallback onPressed;
-
-  /// Null when the state cannot be detected through a public API.
-  final bool? granted;
-  final String? statusText;
-
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(title, style: Theme.of(context).textTheme.titleMedium),
-            if (granted != null) ...[
-              const SizedBox(height: 4),
-              Row(
-                children: [
-                  Icon(
-                    granted! ? Icons.check_circle : Icons.cancel,
-                    color: granted! ? Colors.green : Colors.red,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(child: Text(statusText ?? '')),
-                ],
+  /// iOS: one permission, Screen Time access, approved by a parent.
+  Widget _iosCard(PermissionsController controller) {
+    final approved = controller.status.granted;
+    return AppCard(
+      radius: AppRadius.row,
+      padding: const EdgeInsets.all(18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Screen Time access (required)',
+                  style: AppText.label,
+                ),
+              ),
+              StatusChip(
+                approved ? 'Approved' : 'Not approved yet',
+                tone: approved ? Tone.protected : Tone.attention,
               ),
             ],
-            const SizedBox(height: 8),
-            Text(explanation),
-            const SizedBox(height: 8),
-            OutlinedButton(onPressed: onPressed, child: Text(buttonLabel)),
+          ),
+          const SizedBox(height: AppSpace.xs),
+          Text(
+            'Lets the app block the games you choose, using Apple’s Screen '
+            'Time. This device must be signed in with your child’s Apple '
+            'Account, in your Family Sharing group. A parent approves with '
+            'their own Apple Account. After that, your child cannot turn it '
+            'off or delete the app without you.',
+            style: AppText.small.copyWith(fontSize: 14, height: 1.45),
+          ),
+          if (!approved) ...[
+            const SizedBox(height: AppSpace.md),
+            FilledButton(
+              onPressed: controller.requestScreenTimeAccess,
+              child: const Text('Request access'),
+            ),
           ],
-        ),
+        ],
       ),
     );
   }

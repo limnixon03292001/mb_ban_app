@@ -1,21 +1,18 @@
 package com.example.app_1_ban_app.channel
 
 import android.app.Activity
-import android.app.admin.DevicePolicyManager
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.os.Handler
 import android.os.Looper
-import android.provider.Settings
 import com.example.app_1_ban_app.apps.InstalledAppsProvider
 import com.example.app_1_ban_app.blocking.AppBlockerAccessibilityService
 import com.example.app_1_ban_app.blocking.BlockingConfigStore
 import com.example.app_1_ban_app.permissions.PermissionStatusChecker
 import com.example.app_1_ban_app.schedule.AppRule
 import com.example.app_1_ban_app.schedule.AppUsageTracker
-import com.example.app_1_ban_app.strictmode.DeviceCredentialVerifier
 import com.example.app_1_ban_app.strictmode.ParentPin
-import com.example.app_1_ban_app.strictmode.PinRecovery
+import com.example.app_1_ban_app.subscription.TrialReminder
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
@@ -35,14 +32,17 @@ class AppBlockerChannelHandler(
     private val installedAppsProvider = InstalledAppsProvider(appContext)
     private val permissionChecker = PermissionStatusChecker(appContext)
     private val parentPin = ParentPin(appContext)
-    private val pinRecovery = PinRecovery(appContext)
-    private val credentialVerifier = DeviceCredentialVerifier(activity, configStore)
     private val usageTracker = AppUsageTracker(appContext)
+    private val trialReminder = TrialReminder(appContext)
 
     private val backgroundExecutor: ExecutorService = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private var channel: MethodChannel? = null
+
+    init {
+        configStore.initOnboardingFlag()
+    }
 
     fun attach(messenger: BinaryMessenger) {
         channel = MethodChannel(messenger, CHANNEL_NAME).also { it.setMethodCallHandler(this) }
@@ -63,8 +63,41 @@ class AppBlockerChannelHandler(
                     if (rejectIfStrictMode(result)) return
                     val packages = call.argument<List<String>>("packages")
                         ?: return result.error("INVALID_ARGUMENT", "'packages' is required", null)
+                    if (rejectIfOverFreeLimit(packages.toSet(), result)) return
                     configStore.blockedPackages = packages.toSet()
                     result.success(blockingConfig())
+                }
+                "setTrialReminder" -> {
+                    // No time: no trial (any more), so no reminder.
+                    val at = (call.argument<Number>("atMillis"))?.toLong()
+                    val title = call.argument<String>("title")
+                    val text = call.argument<String>("text")
+                    if (at == null || title == null || text == null) {
+                        trialReminder.cancel()
+                    } else {
+                        trialReminder.schedule(at, title, text)
+                    }
+                    result.success(null)
+                }
+                "setPremiumActive" -> {
+                    // Not a parent setting (RevenueCat decides), so Strict mode allows it.
+                    val active = call.argument<Boolean>("active")
+                        ?: return result.error("INVALID_ARGUMENT", "'active' is required", null)
+                    configStore.isPremiumActive = active
+                    result.success(blockingConfig())
+                }
+                "setTrialEndsAt" -> {
+                    // From Firestore; the blocking service ends the trial by itself.
+                    configStore.trialEndsAtMillis =
+                        call.argument<Number>("endsAtMillis")?.toLong() ?: 0L
+                    configStore.noteTime()
+                    result.success(blockingConfig())
+                }
+                "openUrl" -> {
+                    val url = call.argument<String>("url")
+                        ?: return result.error("INVALID_ARGUMENT", "'url' is required", null)
+                    openUrl(url)
+                    result.success(null)
                 }
                 "setProtectionEnabled" -> {
                     if (rejectIfStrictMode(result)) return
@@ -75,17 +108,21 @@ class AppBlockerChannelHandler(
                 }
                 "enableStrictMode" -> enableStrictMode(call, result)
                 "disableStrictMode" -> disableStrictMode(call, result)
-                "openScreenLockSettings" -> {
-                    openScreenLockSettings()
-                    result.success(null)
-                }
-                "requestPinRecovery" -> requestPinRecovery(result)
-                "cancelPinRecovery" -> {
-                    // No PIN needed: cancelling only ever makes things stricter.
-                    pinRecovery.cancel()
+                "resetParentPin" -> resetParentPin(call, result)
+                "verifyParentPin" -> verifyParentPin(call, result)
+                "setOnboardingCompleted" -> {
+                    val completed = call.argument<Boolean>("completed")
+                        ?: return result.error("INVALID_ARGUMENT", "'completed' is required", null)
+                    configStore.isOnboardingCompleted = completed
                     result.success(blockingConfig())
                 }
-                "completePinRecovery" -> completePinRecovery(result)
+                "allowGameSuggestion" -> {
+                    // Only hides a suggestion on Home; nothing is unblocked, so no PIN.
+                    val packageName = call.argument<String>("packageName")
+                        ?: return result.error("INVALID_ARGUMENT", "'packageName' is required", null)
+                    configStore.allowedGameSuggestions = configStore.allowedGameSuggestions + packageName
+                    result.success(blockingConfig())
+                }
                 "getAppRules" -> getAppRules(result)
                 "setAppRule" -> setAppRule(call, result)
                 "openUsageAccessSettings" -> {
@@ -93,6 +130,10 @@ class AppBlockerChannelHandler(
                     result.success(null)
                 }
                 "getPermissionStatus" -> result.success(permissionChecker.getStatus())
+                "requestNotifications" -> {
+                    permissionChecker.requestNotifications(activity)
+                    result.success(null)
+                }
                 "openAccessibilitySettings" -> {
                     permissionChecker.openAccessibilitySettings()
                     result.success(null)
@@ -131,31 +172,61 @@ class AppBlockerChannelHandler(
             )
             return
         }
-        // The screen lock is the way back in if the parent PIN is forgotten. Settings
-        // is blocked in Strict mode, so it cannot be removed afterwards.
-        if (!credentialVerifier.isDeviceSecure) {
+        // A forgotten PIN is reset with a code emailed to the parent account.
+        val ownerEmail = call.argument<String>("ownerEmail")?.trim()
+        if (ownerEmail.isNullOrEmpty() || "@" !in ownerEmail) {
             result.error(
-                "SCREEN_LOCK_REQUIRED",
-                "Set up a screen lock (PIN, pattern or password) on this phone first. " +
-                    "It is needed to recover a forgotten parent PIN.",
+                "SIGN_IN_REQUIRED",
+                "Sign in to your parent account first, so a forgotten PIN can be reset by email.",
                 null,
             )
             return
         }
-        parentPin.set(pin)
-        pinRecovery.cancel()
+        parentPin.set(pin, ownerEmail)
         configStore.enableStrictMode()
         result.success(blockingConfig())
     }
 
+    /**
+     * A forgotten PIN: Flutter calls this only after the parent typed the account
+     * password again. Strict mode stays on.
+     */
+    private fun resetParentPin(call: MethodCall, result: MethodChannel.Result) {
+        val pin = call.argument<String>("pin")
+        if (pin == null || !ParentPin.isValidFormat(pin)) {
+            result.error("INVALID_PIN", "The PIN must be 4 to 8 digits.", null)
+            return
+        }
+        if (!configStore.isStrictModeEnabled) {
+            result.error("NOT_IN_STRICT_MODE", "Strict mode is not on.", null)
+            return
+        }
+        parentPin.set(pin)
+        result.success(blockingConfig())
+    }
+
     private fun disableStrictMode(call: MethodCall, result: MethodChannel.Result) {
+        if (!checkPin(call, result)) return
+        configStore.isStrictModeEnabled = false
+        result.success(blockingConfig())
+    }
+
+    /**
+     * The parent PIN for an action outside this handler (signing out or deleting the
+     * account while Strict mode is on). Strict mode stays on. Wrong attempts count
+     * towards the same lockout as unlocking.
+     */
+    private fun verifyParentPin(call: MethodCall, result: MethodChannel.Result) {
+        if (!configStore.isStrictModeEnabled) return result.success(blockingConfig())
+        if (!checkPin(call, result)) return
+        result.success(blockingConfig())
+    }
+
+    /** True for the right PIN; otherwise reports the error (wrong, locked out). */
+    private fun checkPin(call: MethodCall, result: MethodChannel.Result): Boolean {
         val pin = call.argument<String>("pin").orEmpty()
         when (val verification = parentPin.verify(pin)) {
-            ParentPin.VerifyResult.Correct -> {
-                configStore.isStrictModeEnabled = false
-                pinRecovery.cancel()
-                result.success(blockingConfig())
-            }
+            ParentPin.VerifyResult.Correct -> return true
             is ParentPin.VerifyResult.Wrong -> result.error(
                 "WRONG_PIN",
                 "Wrong PIN. ${verification.attemptsLeft} attempt(s) left before a " +
@@ -168,85 +239,7 @@ class AppBlockerChannelHandler(
                 null,
             )
         }
-    }
-
-    /** Step 1 of PIN recovery: confirm the screen lock, then start the waiting period. */
-    private fun requestPinRecovery(result: MethodChannel.Result) {
-        if (!configStore.isStrictModeEnabled) {
-            result.error("NOT_IN_STRICT_MODE", "Strict mode is not on.", null)
-            return
-        }
-        if (pinRecovery.isPending) {
-            // Don't restart (and so extend) a countdown that is already running.
-            result.success(blockingConfig())
-            return
-        }
-        credentialVerifier.verify(
-            title = "Forgot the parent PIN?",
-            description = "Enter this phone's screen lock. For safety, the PIN can be " +
-                "reset ${formatDelay(pinRecovery.delayMillis)} later.",
-        ) { verification ->
-            when (verification) {
-                DeviceCredentialVerifier.Result.Confirmed -> {
-                    pinRecovery.request()
-                    result.success(blockingConfig())
-                }
-                is DeviceCredentialVerifier.Result.NotConfirmed ->
-                    result.error("NOT_CONFIRMED", verification.message, null)
-            }
-        }
-    }
-
-    /** Step 2: after the wait, confirm the screen lock again and turn Strict mode off. */
-    private fun completePinRecovery(result: MethodChannel.Result) {
-        if (!pinRecovery.isPending) {
-            result.error("NO_RECOVERY", "No PIN reset was requested.", null)
-            return
-        }
-        val remaining = pinRecovery.availableAtMillis - System.currentTimeMillis()
-        if (remaining > 0) {
-            result.error(
-                "RECOVERY_NOT_READY",
-                "The PIN can be reset in ${formatDelay(remaining)}.",
-                null,
-            )
-            return
-        }
-        credentialVerifier.verify(
-            title = "Reset the parent PIN",
-            description = "Enter this phone's screen lock to turn Strict mode off.",
-        ) { verification ->
-            when (verification) {
-                DeviceCredentialVerifier.Result.Confirmed -> {
-                    configStore.isStrictModeEnabled = false
-                    pinRecovery.cancel()
-                    result.success(blockingConfig())
-                }
-                is DeviceCredentialVerifier.Result.NotConfirmed ->
-                    result.error("NOT_CONFIRMED", verification.message, null)
-            }
-        }
-    }
-
-    private fun openScreenLockSettings() {
-        try {
-            activity.startActivity(Intent(DevicePolicyManager.ACTION_SET_NEW_PASSWORD))
-        } catch (e: ActivityNotFoundException) {
-            activity.startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS))
-        }
-    }
-
-    /** Forwarded from MainActivity (screen-lock confirmation on Android 7-10). */
-    fun onActivityResult(requestCode: Int, resultCode: Int): Boolean =
-        credentialVerifier.onActivityResult(requestCode, resultCode)
-
-    private fun formatDelay(millis: Long): String {
-        val minutes = (millis + 59_999) / 60_000
-        return when {
-            minutes >= 120 -> "${(minutes + 59) / 60} hours"
-            minutes == 1L -> "1 minute"
-            else -> "$minutes minutes"
-        }
+        return false
     }
 
     /** The selected apps with their rules and today's screen time (null without Usage access). */
@@ -284,6 +277,10 @@ class AppBlockerChannelHandler(
             result.error("NOT_SELECTED", "Select this app under Blocked applications first.", null)
             return
         }
+        if (!configStore.hasPremium() && !rule.isAlwaysBlocked) {
+            result.error("PREMIUM_REQUIRED", "Set times and time limits need Premium.", null)
+            return
+        }
         configStore.setAppRule(packageName, rule)
         result.success(blockingConfig())
     }
@@ -299,14 +296,41 @@ class AppBlockerChannelHandler(
         }
     }
 
+    /**
+     * Without Premium, the blocked list may only grow up to the free limit. Shrinking
+     * it is always allowed, so a parent over the limit (Premium ended) can still
+     * unblock apps.
+     */
+    private fun rejectIfOverFreeLimit(packages: Set<String>, result: MethodChannel.Result): Boolean {
+        if (configStore.hasPremium()) return false
+        if (packages.size <= BlockingConfigStore.FREE_BLOCKED_APP_LIMIT) return false
+        if (configStore.blockedPackages.containsAll(packages)) return false
+        result.error(
+            "PREMIUM_REQUIRED",
+            "Blocking more than ${BlockingConfigStore.FREE_BLOCKED_APP_LIMIT} apps needs Premium.",
+            null,
+        )
+        return true
+    }
+
+    private fun openUrl(url: String) {
+        try {
+            activity.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)))
+        } catch (e: ActivityNotFoundException) {
+            android.util.Log.w("AppBlockerChannel", "No app to open $url", e)
+        }
+    }
+
     private fun blockingConfig(): Map<String, Any?> = mapOf(
         "protectionEnabled" to configStore.isProtectionEnabled,
         "blockedPackages" to configStore.blockedPackages.toList(),
         "scheduledAppCount" to configStore.appRules.size,
         "strictModeEnabled" to configStore.isStrictModeEnabled,
-        "deviceSecure" to credentialVerifier.isDeviceSecure,
-        "pinRecoveryAvailableAtMillis" to pinRecovery.availableAtMillis,
-        "pinRecoveryDelayMillis" to pinRecovery.delayMillis,
+        "pinOwnerEmail" to parentPin.ownerEmail,
+        "premiumActive" to configStore.hasPremium(),
+        "trialEndsAtMillis" to configStore.trialEndsAtMillis,
+        "onboardingCompleted" to configStore.isOnboardingCompleted,
+        "allowedGameSuggestions" to configStore.allowedGameSuggestions.toList(),
         "blockCount" to configStore.blockCount,
         "lastBlockedPackage" to configStore.lastBlockedPackage,
         "lastBlockedAtMillis" to configStore.lastBlockedAtMillis,

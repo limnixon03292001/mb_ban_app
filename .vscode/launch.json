@@ -1,0 +1,11 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      // keys.json is passed by .vscode/settings.json (dart.flutterRunAdditionalArgs).
+      "name": "App",
+      "request": "launch",
+      "type": "dart"
+    }
+  ]
+}

@@ -5,7 +5,8 @@ import '../data/schedules_repository.dart';
 import '../domain/app_rule.dart';
 import '../domain/managed_app.dart';
 
-/// State of the schedules screen and its rule editor.
+/// The blocked apps with their rules and today's usage (Android): the Games
+/// tab, the Home screen's "Blocked right now" list and the rule editor.
 class SchedulesController extends ChangeNotifier {
   SchedulesController(this._repository);
 
